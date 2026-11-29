@@ -367,7 +367,7 @@
                       :style $ style/merge-styles style/link
                       :on-click $ on-submit (:username state) (:password state) false
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> respo.schema/Component) (:features :io :state)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> respo.schema/Component) (:features :io :state) (:open :decode)
         'event-value $ %{} 'CodeEntry
           :doc "|Read a checked string from a Respo event or the legacy Tag-keyed event Map."
           :code $ quote $ defn event-value (event)
@@ -381,7 +381,7 @@
                   (:some value) (decode-map-as value 'String)
                   (:none) (decode-map-as nil 'String)
           :examples $ []
-          :schema $ quote $ Fn Input (-> String) (:generics Input)
+          :schema $ quote $ Fn Input (-> String) (:generics Input) (:open :decode)
         'initial-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def initial-state (LoginState :username | :password |)
           :examples $ []
@@ -762,7 +762,7 @@
                   fn (data)
                     match (apply-server-patch None data)
                       (:err detail)
-                        assert= true $ string? detail
+                        assert= true $ not $ empty? detail
                       (:ok state) (assert |Invalid-message-was-accepted false)
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-invalid-nested-fields)
@@ -792,7 +792,7 @@
                           , patch-class-mapper
                       match (apply-server-patch None wire)
                         (:err detail)
-                          assert= true $ string? detail
+                          assert= true $ not $ empty? detail
                         (:ok actual) (assert |Corrupt-nested-field-was-accepted false)
               :tags $ #{} :protocol :unit
         'decode-bool $ %{} 'CodeEntry (:doc |)
@@ -883,6 +883,7 @@
           :schema $ quote $ Fn Input
             -> $ Result schema/Op String
             :generics Input
+            :open :decode
         'decode-client-store $ %{} 'CodeEntry (:doc "|在传输边界验证全部具名字段并重建 ClientStore；Router.data 保留开放值。")
           :code $ quote $ defn decode-client-store (value)
             match (decode-source value)
@@ -1203,6 +1204,7 @@
           :schema $ quote $ Fn Input
             -> $ Result (Map Tag Dynamic) String
             :generics Input
+            :open :decode
         'decode-string $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-string (value) (try-decode-map-as value 'String)
           :examples $ []
@@ -1722,7 +1724,7 @@
                   _ $ raise |Invalid-record-operation
               updater db typed-op (decode-map-as sid 'Number) (decode-map-as op-id 'String) (decode-map-as op-time 'Number)
           :examples $ []
-          :schema $ quote $ Fn cumulo-reel.schema/Database OpInput SidInput IdInput TimeInput (-> cumulo-reel.schema/Database) (:generics OpInput SidInput IdInput TimeInput) (:features :io)
+          :schema $ quote $ Fn cumulo-reel.schema/Database OpInput SidInput IdInput TimeInput (-> cumulo-reel.schema/Database) (:generics OpInput SidInput IdInput TimeInput) (:features :io) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |replays-legacy-connect-operation)
             :code $ quote $ assert=
               updater database (cumulo-reel.schema/Op :session/connect) 1 |op-1 0
@@ -2039,6 +2041,7 @@
           :schema $ quote $ Fn Input
             -> $ Result (Option String) String
             :generics Input
+            :open :decode
         'decode-user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-user (value)
             let
@@ -2417,6 +2420,7 @@
               -> $ ReelState Db
               :generics Db Op Sid OpId
               :features :io
+              :open :reflect
           :tests $ []
             %{} 'TestEntry (:name |resets-from-base)
               :code $ quote $ let
@@ -2999,7 +3003,7 @@
                       (:ok list-value) (map list-value struct-tree-input)
                       (:err _) value
           :examples $ []
-          :schema $ quote $ Fn Dynamic (-> Dynamic)
+          :schema $ quote $ Fn Dynamic (-> Dynamic) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |structs-become-maps)
             :code $ quote $ let
                 progress $ PartitionProgress :epoch 7 :acked 1 :in-flight $ Some 2

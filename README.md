@@ -4,7 +4,7 @@ Cumulo 的 Reel 状态、操作记录与重放库。
 
 ## 0.3.16 候选：使用者需要注意
 
-配套正式 Calcit / `@calcit/procs` 0.52.0（保持既有已发布的 Cumulo Util 0.0.54、Recollect 0.3.15、Respo 0.20.1、Respo UI 0.16.7、Message 0.4.13、WS-EDN 0.3.5 与 JS-FFI 0.2.26 依赖图）；升级时请重新安装依赖并生成前后端 JS。为 8 处蓄意开放的编码/存储/重放/泛型反射边界补全 `(:open :decode)` / `(:open :reflect)` 签名标注，并将 `apply-server-patch` 测试中多余的 `string?` 替换为 `not (empty? detail)`，事件、存档和 wire 协议行为不变。
+配套 Calcit / `@calcit/procs` 0.52.0、Cumulo Util 0.0.57、Recollect 0.3.17、Respo 0.20.3、Respo UI 0.16.9、Message 0.4.14、WS-EDN 0.3.9 与 JS-FFI 0.2.29；升级时请重新安装依赖并生成前后端 JS。上述依赖均使用正式标签。备份路径显式读取日期提供函数保证存在的月份和日期；正常路径保持不变，缺失字段时直接报错。为 8 处蓄意开放的编码/存储/重放/泛型反射边界补全 `(:open :decode)` / `(:open :reflect)` 签名标注，并将 `apply-server-patch` 测试中多余的 `string?` 替换为 `not (empty? detail)`，事件、存档和 wire 协议行为不变。
 
 ## 0.3.15 候选：使用者需要注意
 

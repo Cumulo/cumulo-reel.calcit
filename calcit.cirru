@@ -1516,12 +1516,11 @@
             let
                 now $ local-month-day!
                 backup-dir $ path-join calcit-dirname |backups
-                month-dir $ path-join backup-dir $ match (calcit.core/get now :month)
-                  (:some value) (str value)
-                  (:none) (str nil)
-              path-join month-dir $ match (calcit.core/get now :day)
-                (:some value) (str value |-snapshot.cirru)
-                (:none) (str nil |-snapshot.cirru)
+                month-dir $ path-join backup-dir $ str
+                  .unwrap $ calcit.core/get now :month
+              path-join month-dir $ str
+                .unwrap $ calcit.core/get now :day
+                , |-snapshot.cirru
           :examples $ []
           :schema $ quote $ Fn (-> String)
         'main! $ %{} 'CodeEntry (:doc |)

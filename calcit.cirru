@@ -2368,12 +2368,37 @@
             respo.comp.space :refer $ space-x space-y
     'cumulo-reel.core $ %{} 'FileEntry
       :defs $ {}
+        'ReelOp $ %{} 'CodeEntry
+          :doc "|Closed operation wrapper distinguishing reel control actions from domain operations"
+          :code $ quote $ defenum ReelOp (:generics Op) (:reset) (:merge) (:domain Op)
+          :examples $ []
+          :schema $ quote EnumDef
+        'ReelRecord $ %{} 'CodeEntry
+          :doc "|Typed replay entry storing a domain operation and metadata without Dynamic"
+          :code $ quote $ defstruct ReelRecord (:generics Op Sid OpId) (:op Op) (:sid Sid) (:op-id OpId) (:op-time Number)
+          :examples $ []
+          :schema $ quote StructDef
         'ReelState $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct ReelState (:generics Db) (:base Db) (:db Db)
             :records $ List $ List Dynamic
             :merged? Bool
           :examples $ []
           :schema $ quote StructDef
+        'TypedReelState $ %{} 'CodeEntry
+          :doc "|Pure closed-type reel state parameterized over Db, Op, Sid, and OpId for Native, JS, and WASM"
+          :code $ quote $ defstruct TypedReelState (:generics Db Op Sid OpId) (:base Db) (:db Db)
+            :records $ List $ cumulo-reel.core/ReelRecord Op Sid OpId
+            :merged? Bool
+          :examples $ []
+          :schema $ quote StructDef
+        'init-typed-reel $ %{} 'CodeEntry
+          :doc "|Create a fresh TypedReelState initialized with base database and empty history"
+          :code $ quote $ defn init-typed-reel (base)
+            TypedReelState :base base :db base :records ([]) :merged? false
+          :examples $ []
+          :schema $ quote $ Fn Db
+            -> $ TypedReelState Db Op Sid OpId
+            :generics Db Op Sid OpId
         'play-records $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn play-records (db records updater)
             if (.empty? records) db $ let[] (op sid op-id op-time)
@@ -2386,6 +2411,30 @@
             -> Db
             :generics Db RecordValue
             :features :io
+        'play-typed-records $ %{} 'CodeEntry
+          :doc "|Replay typed ReelRecord list through updater without IO or Dynamic"
+          :code $ quote $ defn play-typed-records (db records updater)
+            play-typed-records-loop db records 0 (&list:count records) updater
+          :examples $ []
+          :schema $ quote $ Fn Db
+            List $ ReelRecord Op Sid OpId
+            Fn Db Op Sid OpId Number $ -> Db
+            -> Db
+            :generics Db Op Sid OpId
+        'play-typed-records-loop $ %{} 'CodeEntry
+          :doc "|Indexed tail-recursive helper replaying typed ReelRecord entries"
+          :code $ quote $ defn play-typed-records-loop (db records idx total updater)
+            if (&>= idx total) db $ let
+                rec $ &list:nth records idx
+                next-db $ updater db (:op rec) (:sid rec) (:op-id rec) (:op-time rec)
+              recur next-db records (&+ idx 1) total updater
+          :examples $ []
+          :schema $ quote $ Fn Db
+            List $ ReelRecord Op Sid OpId
+            , Number Number
+              Fn Db Op Sid OpId Number $ -> Db
+              -> Db
+              :generics Db Op Sid OpId
         'reel-reducer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reel-reducer (reel updater op sid op-id op-time dev?)
             let
@@ -2445,6 +2494,49 @@
                   result $ reel-reducer reel updater op |s |o 0 true
                 assert= 2 $ :db result
                 assert= 1 $ count $ :records result
+        'reel-reducer-pure $ %{} 'CodeEntry
+          :doc "|Pure closed-type reel reducer with zero IO or reflection for Native, JS, and WASM"
+          :code $ quote $ defn reel-reducer-pure (reel updater action sid op-id op-time dev?)
+            match action
+              (:reset)
+                TypedReelState :base (:base reel) :db (:base reel) :records ([]) :merged? $ :merged? reel
+              (:merge)
+                TypedReelState :base (:db reel) :db (:db reel) :records ([]) :merged? true
+              (:domain op)
+                let
+                    next-db $ updater (:db reel) op sid op-id op-time
+                    next-records $ if dev?
+                      append (:records reel)
+                        ReelRecord :op op :sid sid :op-id op-id :op-time op-time
+                      :records reel
+                  TypedReelState :base (:base reel) :db next-db :records next-records :merged? $ :merged? reel
+          :examples $ []
+          :schema $ quote $ Fn (TypedReelState Db Op Sid OpId)
+            Fn Db Op Sid OpId Number $ -> Db
+            ReelOp Op
+            , Sid OpId Number Bool
+              -> $ TypedReelState Db Op Sid OpId
+              :generics Db Op Sid OpId
+          :tests $ [] $ %{} 'TestEntry (:name |domain-reset-merge-and-dev-false)
+            :code $ quote $ let
+                reel0 $ assert-type (init-typed-reel 10) (TypedReelState Number Number String String)
+                updater $ fn (db op sid op-id op-time)
+                  hint-fn $ Fn Number Number String String Number $ -> Number
+                  &+ db op
+                reel1 $ reel-reducer-pure reel0 updater (ReelOp :domain 5) |s1 |o1 100 true
+                reel2 $ reel-reducer-pure reel1 updater (ReelOp :domain 7) |s1 |o2 200 false
+                resetted $ reel-reducer-pure reel1 updater (ReelOp :reset) |s1 |o3 300 true
+                merged $ reel-reducer-pure reel1 updater (ReelOp :merge) |s1 |o4 400 true
+              assert= 15 $ :db reel1
+              assert= 1 $ &list:count $ :records reel1
+              assert= 22 $ :db reel2
+              assert= 1 $ &list:count $ :records reel2
+              assert= 10 $ :db resetted
+              assert= 0 $ &list:count $ :records resetted
+              assert= 15 $ :base merged
+              assert= 15 $ :db merged
+              assert= true $ :merged? merged
+              assert= 0 $ &list:count $ :records merged
         'reel-schema $ %{} 'CodeEntry
           :doc "|兼容空 Reel 模板：base/db 为 nil，records 为空，merged? 为 false，精确类型为 ReelState<Nil>。业务数据库应直接构造带具体 base/db 的 ReelState；不能把本空模板当成 ReelState<Db>。"
           :code $ quote $ def reel-schema
@@ -2477,6 +2569,33 @@
               assert= 1 $ :base refreshed
               assert= 3 $ :db refreshed
               assert= (:records reel) (:records refreshed)
+        'refresh-typed-reel $ %{} 'CodeEntry
+          :doc "|Purely replay recorded operations onto base (or preserved merged base) on TypedReelState"
+          :code $ quote $ defn refresh-typed-reel (reel base updater)
+            let
+                next-base $ if (:merged? reel) (:base reel) base
+                next-db $ play-typed-records next-base (:records reel) updater
+              TypedReelState :base next-base :db next-db :records (:records reel) :merged? $ :merged? reel
+          :examples $ []
+          :schema $ quote $ Fn (TypedReelState Db Op Sid OpId) Db
+            Fn Db Op Sid OpId Number $ -> Db
+            -> $ TypedReelState Db Op Sid OpId
+            :generics Db Op Sid OpId
+          :tests $ [] $ %{} 'TestEntry (:name |replays-typed-records)
+            :code $ quote $ let
+                reel0 $ assert-type (init-typed-reel 1) (TypedReelState Number Number String String)
+                updater $ fn (db op sid op-id op-time)
+                  hint-fn $ Fn Number Number String String Number $ -> Number
+                  &+ db op
+                reel1 $ reel-reducer-pure reel0 updater (ReelOp :domain 4) |s1 |o1 10 true
+                refreshed $ refresh-typed-reel reel1 100 updater
+                merged $ reel-reducer-pure reel1 updater (ReelOp :merge) |s1 |o2 20 true
+                merged-one $ reel-reducer-pure merged updater (ReelOp :domain 3) |s1 |o3 30 true
+                refreshed-merged $ refresh-typed-reel merged-one 1000 updater
+              assert= 100 $ :base refreshed
+              assert= 104 $ :db refreshed
+              assert= 5 $ :base refreshed-merged
+              assert= 8 $ :db refreshed-merged
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns cumulo-reel.core
     'cumulo-reel.partition $ %{} 'FileEntry

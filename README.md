@@ -2,6 +2,10 @@
 
 Cumulo 的 Reel 状态、操作记录与重放库。
 
+## 0.3.20 候选
+
+配套 Calcit / `@calcit/procs` 0.60.1（保持现有已发布依赖标签）；升级时重新安装依赖并生成 JS，已发布的 0.3.19 使用 Calcit 0.60.0。
+
 ## 0.3.19
 
 配套 Calcit / `@calcit/procs` 0.60.0 与 Recollect 0.3.22（保持 `cumulo-util 0.0.60`、`respo-*`、`js-ffi 0.2.34` 与 `ws-edn.calcit 0.3.12`）。新增纯 Static Core 命名空间 `cumulo-reel.realtime`，提供面向 WASI 实时服务与 Cumulo 应用的闭合数据结构与视图投影辅助函数。

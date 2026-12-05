@@ -2,6 +2,10 @@
 
 Cumulo 的 Reel 状态、操作记录与重放库。
 
+## 0.3.19
+
+配套 Calcit / `@calcit/procs` 0.60.0 与 Recollect 0.3.22（保持 `cumulo-util 0.0.60`、`respo-*`、`js-ffi 0.2.34` 与 `ws-edn.calcit 0.3.12`）。新增纯 Static Core 命名空间 `cumulo-reel.realtime`，提供面向 WASI 实时服务与 Cumulo 应用的闭合数据结构与视图投影辅助函数。
+
 ## 0.3.17 候选：使用者需要注意
 
 配套 Calcit / `@calcit/procs` 0.53.0、Cumulo Util 0.0.58、Recollect 0.3.18、Respo 0.20.5、Respo UI 0.16.11、Message 0.4.15、WS-EDN 0.3.10 与 JS-FFI 0.2.31；升级时统一依赖图并重新生成前后端 JS。事件、存档和 wire 协议保持；正式标签发布前为候选。

@@ -3163,6 +3163,206 @@
           :require
             recollect.diff :refer $ diff-twig-budgeted DiffBudget DiffStats
             recollect.patch :refer $ patch-batch patch-error-message
+    'cumulo-reel.realtime $ %{} 'FileEntry
+      :defs $ {}
+        'CredentialsPair $ %{} 'CodeEntry (:doc "|Decoded username and password pair")
+          :code $ quote $ defstruct CredentialsPair (:username String) (:password String)
+          :examples $ []
+          :schema $ quote StructDef
+        'MessageRecord $ %{} 'CodeEntry (:doc "|Transient session feedback notification record")
+          :code $ quote $ defstruct MessageRecord (:id String) (:text String)
+          :examples $ []
+          :schema $ quote StructDef
+        'RouterState $ %{} 'CodeEntry (:doc "|Session client route state")
+          :code $ quote $ defstruct RouterState (:name Tag)
+            :data $ Option String
+            :title $ Option String
+          :examples $ []
+          :schema $ quote StructDef
+        'SessionRecord $ %{} 'CodeEntry (:doc "|Connected client session record")
+          :code $ quote $ defstruct SessionRecord (:id Number)
+            :user-id $ Option String
+            :nickname $ Option String
+            :router cumulo-reel.realtime/RouterState
+            :messages $ Map String cumulo-reel.realtime/MessageRecord
+          :examples $ []
+          :schema $ quote StructDef
+        'UserRecord $ %{} 'CodeEntry (:doc "|Persisted user account record")
+          :code $ quote $ defstruct UserRecord (:id String) (:name String)
+            :nickname $ Option String
+            :avatar $ Option String
+            :password String
+          :examples $ []
+          :schema $ quote StructDef
+        'default-router $ %{} 'CodeEntry (:doc "|Default initial router state")
+          :code $ quote $ defn default-router () (RouterState :name :home :data None :title None)
+          :examples $ []
+          :schema $ quote $ Fn (-> RouterState)
+          :tests $ [] $ %{} 'TestEntry (:name |default)
+            :code $ quote $ assert=
+              :name $ default-router
+              , :home
+        'empty-session $ %{} 'CodeEntry
+          :doc "|Construct fresh disconnected SessionRecord for sid"
+          :code $ quote $ defn empty-session (sid)
+            SessionRecord :id sid :user-id None :nickname None :router (default-router) :messages $ {}
+          :examples $ []
+          :schema $ quote $ Fn Number (-> SessionRecord)
+          :tests $ [] $ %{} 'TestEntry (:name |default)
+            :code $ quote $ let
+                s $ empty-session 7
+              assert= (:id s) 7
+              assert= (:user-id s) None
+        'find-user-by-name $ %{} 'CodeEntry (:doc "|Find UserRecord matching username")
+          :code $ quote $ defn find-user-by-name (users username)
+            &map:fold-kv users None $ fn (acc _k user)
+              match acc
+                (:some _) acc
+                (:none)
+                  if
+                    &= (:name user) username
+                    Some user
+                    , None
+          :examples $ []
+          :schema $ quote $ Fn (Map String UserRecord) String
+            -> $ Option UserRecord
+          :tests $ [] $ %{} 'TestEntry (:name |lookup)
+            :code $ quote $ let
+                u $ UserRecord :id |u1 :name |ada :nickname None :avatar None :password |pw
+                users $ {} $ |u1 u
+              assert= (find-user-by-name users |ada) (Some u)
+              assert= (find-user-by-name users |bob) None
+        'project-members $ %{} 'CodeEntry
+          :doc "|Project connected sessions map sid -> Option username"
+          :code $ quote $ defn project-members (sessions users)
+            &map:fold-kv sessions ({})
+              fn (acc sid sess)
+                let
+                    uname $ match (:user-id sess)
+                      (:none) None
+                      (:some uid)
+                        match (&map:get users uid)
+                          (:none) None
+                          (:some u)
+                            Some $ :name u
+                  assoc acc sid uname
+          :examples $ []
+          :schema $ quote $ Fn (Map Number SessionRecord) (Map String UserRecord)
+            -> $ Map Number $ Option String
+          :tests $ [] $ %{} 'TestEntry (:name |projection)
+            :code $ quote $ let
+                u $ UserRecord :id |u1 :name |ada :nickname None :avatar None :password |pw
+                users $ {} $ |u1 u
+                s1 $ empty-session 1
+                s2 $ SessionRecord :id 2 :user-id (Some |u1) :nickname (Some |Ada) :router (default-router) :messages $ {}
+                sessions $ {} (1 s1) (2 s2)
+              assert= (project-members sessions users)
+                {} (1 None)
+                  2 $ Some |ada
+        'twig-message $ %{} 'CodeEntry (:doc "|Encode MessageRecord into TwigVal")
+          :code $ quote $ defn twig-message (m)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :string $ :id m
+              edn-diff/twig-entry-tag |text $ edn-diff/TwigVal :string $ :text m
+          :examples $ []
+          :schema $ quote $ Fn MessageRecord (-> edn-diff/TwigVal)
+          :tests $ [] $ %{} 'TestEntry (:name |basic)
+            :code $ quote $ assert=
+              twig-message $ MessageRecord :id |m1 :text |hello
+              edn-diff/TwigVal :map $ []
+                edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :string |m1
+                edn-diff/twig-entry-tag |text $ edn-diff/TwigVal :string |hello
+        'twig-messages-map $ %{} 'CodeEntry (:doc "|Encode Map String MessageRecord into TwigVal")
+          :code $ quote $ defn twig-messages-map (m)
+            edn-diff/TwigVal :map $ &map:fold-kv m ([])
+              fn (acc k msg)
+                append acc $ edn-diff/twig-entry-str k $ twig-message msg
+          :examples $ []
+          :schema $ quote $ Fn (Map String MessageRecord) (-> edn-diff/TwigVal)
+          :tests $ [] $ %{} 'TestEntry (:name |basic)
+            :code $ quote $ assert=
+              twig-messages-map $ {} $ |m1 (MessageRecord :id |m1 :text |hi)
+              edn-diff/TwigVal :map $ [] $ edn-diff/twig-entry-str |m1
+                twig-message $ MessageRecord :id |m1 :text |hi
+        'twig-profile-map $ %{} 'CodeEntry
+          :doc "|Encode Map Number (Option String) profile map into TwigVal"
+          :code $ quote $ defn twig-profile-map (m)
+            edn-diff/TwigVal :map $ &map:fold-kv m ([])
+              fn (acc sid uname?)
+                append acc $ edn-diff/twig-entry-num sid $ edn-diff/twig-opt-str uname?
+          :examples $ []
+          :schema $ quote $ Fn
+            Map Number $ Option String
+            -> edn-diff/TwigVal
+          :tests $ [] $ %{} 'TestEntry (:name |basic)
+            :code $ quote $ do
+              let
+                  m0 $ assert-type ({})
+                    Map Number $ Option String
+                  m-none $ assoc m0 1 None
+                  m-some $ assoc m0 2 $ Some |ada
+                assert= (twig-profile-map m-none)
+                  edn-diff/TwigVal :map $ [] $ edn-diff/twig-entry-num 1 (edn-diff/TwigVal :nil)
+                assert= (twig-profile-map m-some)
+                  edn-diff/TwigVal :map $ [] $ edn-diff/twig-entry-num 2 (edn-diff/TwigVal :string |ada)
+        'twig-router-state $ %{} 'CodeEntry
+          :doc "|Encode RouterState into TwigVal using explicit route-name-str (avoids tag reflection)"
+          :code $ quote $ defn twig-router-state (r route-name-str)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |name $ edn-diff/TwigVal :tag route-name-str
+              edn-diff/twig-entry-tag |data $ edn-diff/twig-opt-str $ :data r
+              edn-diff/twig-entry-tag |title $ edn-diff/twig-opt-str $ :title r
+          :examples $ []
+          :schema $ quote $ Fn RouterState String (-> edn-diff/TwigVal)
+          :tests $ [] $ %{} 'TestEntry (:name |basic)
+            :code $ quote $ assert=
+              twig-router-state (default-router) |home
+              edn-diff/TwigVal :map $ []
+                edn-diff/twig-entry-tag |name $ edn-diff/TwigVal :tag |home
+                edn-diff/twig-entry-tag |data $ edn-diff/TwigVal :nil
+                edn-diff/twig-entry-tag |title $ edn-diff/TwigVal :nil
+        'twig-session $ %{} 'CodeEntry
+          :doc "|Encode SessionRecord into TwigVal using explicit route-name-str"
+          :code $ quote $ defn twig-session (s route-name-str)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :number $ :id s
+              edn-diff/twig-entry-tag |user-id $ edn-diff/twig-opt-str $ :user-id s
+              edn-diff/twig-entry-tag |nickname $ edn-diff/twig-opt-str $ :nickname s
+              edn-diff/twig-entry-tag |router $ twig-router-state (:router s) route-name-str
+              edn-diff/twig-entry-tag |messages $ twig-messages-map $ :messages s
+          :examples $ []
+          :schema $ quote $ Fn SessionRecord String (-> edn-diff/TwigVal)
+          :tests $ [] $ %{} 'TestEntry (:name |basic)
+            :code $ quote $ let
+                tw $ twig-session (empty-session 9) |home
+              assert= tw $ edn-diff/TwigVal :map $ []
+                edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :number 9
+                edn-diff/twig-entry-tag |user-id $ edn-diff/TwigVal :nil
+                edn-diff/twig-entry-tag |nickname $ edn-diff/TwigVal :nil
+                edn-diff/twig-entry-tag |router $ twig-router-state (default-router) |home
+                edn-diff/twig-entry-tag |messages $ edn-diff/TwigVal :map $ []
+        'twig-user-view $ %{} 'CodeEntry
+          :doc "|Encode UserRecord public projection (excluding password)"
+          :code $ quote $ defn twig-user-view (u)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :string $ :id u
+              edn-diff/twig-entry-tag |name $ edn-diff/TwigVal :string $ :name u
+              edn-diff/twig-entry-tag |nickname $ edn-diff/twig-opt-str $ :nickname u
+              edn-diff/twig-entry-tag |avatar $ edn-diff/twig-opt-str $ :avatar u
+          :examples $ []
+          :schema $ quote $ Fn UserRecord (-> edn-diff/TwigVal)
+          :tests $ [] $ %{} 'TestEntry (:name |basic)
+            :code $ quote $ let
+                u $ UserRecord :id |u1 :name |ada :nickname (Some |Ada) :avatar None :password |secret
+              assert= (twig-user-view u)
+                edn-diff/TwigVal :map $ []
+                  edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :string |u1
+                  edn-diff/twig-entry-tag |name $ edn-diff/TwigVal :string |ada
+                  edn-diff/twig-entry-tag |nickname $ edn-diff/TwigVal :string |Ada
+                  edn-diff/twig-entry-tag |avatar $ edn-diff/TwigVal :nil
+      :ns $ %{} 'NsEntry (:doc |)
+        :code $ quote $ ns cumulo-reel.realtime
+          :require $ recollect.edn-diff :as edn-diff
     'cumulo-reel.schema $ %{} 'FileEntry
       :defs $ {}
         'ClientStore $ %{} 'CodeEntry (:doc |)

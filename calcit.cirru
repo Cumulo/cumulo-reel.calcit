@@ -104,7 +104,7 @@
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
-            if config/dev? $ load-console-formatter!
+            if config/dev? $ calcit.js/load-console-formatter!
             if ssr? $ render-app! realize-ssr!
             render-app! render!
             connect!
@@ -1794,7 +1794,7 @@
         'local-month-day! $ %{} 'CodeEntry (:doc "|读取 Node 宿主本地时区的月份与日期。")
           :code $ quote $ defn local-month-day! ()
             let
-                date $ js-cast (new js/Date) 'LocalDateHost
+                date $ js-cast (calcit.js/new js/Date) 'LocalDateHost
               {}
                 :month $ inc $ date .get-month
                 :day $ date .get-date
@@ -1887,7 +1887,7 @@
           :code $ quote $ defn serve! (port on-event)
             let
                 server $ js-cast
-                  new WebSocketServer $ server-options port $ get-env |WSS_BIND_ADDRESS
+                  calcit.js/new WebSocketServer $ server-options port $ get-env |WSS_BIND_ADDRESS
                   , 'ws-edn.server/NodeWebSocketServerHost
               server .on |connection $ fn (raw-socket _request)
                 let
@@ -1920,9 +1920,9 @@
           :doc "|生成 Node WebSocket 配置；缺失地址保留宿主默认监听，显式空地址拒绝，不替换为全网卡。"
           :code $ quote $ defn server-options (port bind-address)
             match bind-address
-              (:none) (&js-object :port port)
+              (:none) (calcit.js/&js-object :port port)
               (:some address)
-                if (= address |) (raise "|WSS_BIND_ADDRESS must not be empty") (&js-object :port port :host address)
+                if (= address |) (raise "|WSS_BIND_ADDRESS must not be empty") (calcit.js/&js-object :port port :host address)
           :examples $ []
           :schema $ quote $ Fn Number (Option String) (-> JsObject) (:features :js-ffi)
       :ns $ %{} 'NsEntry (:doc |)

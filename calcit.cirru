@@ -14,6 +14,10 @@
   :files $ {}
     'cumulo-reel.app.client $ %{} 'FileEntry
       :defs $ {}
+        '*mounted? $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defref *mounted? false
+          :examples $ []
+          :schema $ quote $ Ref Bool
         '*states $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *states ({})
           :examples $ []
@@ -58,6 +62,7 @@
                           reset! *states $ respo.cursor/update-state-map-path @*states
                             decode-map-as cursor $ List Dynamic
                             , s
+                          render-if-mounted!
                           , &unit
                       (:effect/connect)
                         do (connect!) &unit
@@ -105,6 +110,7 @@
               (:states cursor s)
                 do
                   reset! *states $ respo.cursor/update-state-map-path @*states cursor s
+                  render-if-mounted!
                   , &unit
               (:effect/connect)
                 do (connect!) &unit
@@ -117,12 +123,8 @@
             if config/dev? $ calcit.js/load-console-formatter!
             if ssr? $ render-app! realize-ssr!
             render-app! render!
+            reset! *mounted? true
             connect!
-            add-watch! *store :changes on-store-change!
-            add-watch! *states :changes $ fn (states prev)
-              hint-fn $ Fn (Map respo.schema/CoordKey respo.schema/StateValue) (Map respo.schema/CoordKey respo.schema/StateValue) (-> Unit) (:features :io :state)
-              render-app! render!
-              , &unit
             browser/add-event-listener! |visibilitychange $ fn (event)
               when
                 and (.none? @*store) (page-visible?)
@@ -139,17 +141,14 @@
         'on-server-data $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-server-data (data)
             match (protocol/receive-server-patch! *store data)
-              (:ok _) (shared/console-log! |Applied-server-patch)
+              (:ok _)
+                do (shared/console-log! |Applied-server-patch) (render-if-mounted!)
               (:err detail)
                 shared/console-error! $ str |Rejected-server-patch: detail
           :examples $ []
           :schema $ quote $ Fn EdnValue (-> Unit) (:features :io :js-ffi :state)
-        'on-store-change! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn on-store-change! (current previous) (render-app! render!) &unit
-          :examples $ []
-          :schema $ quote $ Fn (Option schema/ClientStore) (Option schema/ClientStore) (-> Unit) (:features :io :js-ffi :state)
         'on-ws-close $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn on-ws-close (event) (reset! *store None) (shared/console-error! "|Lost connection!")
+          :code $ quote $ defn on-ws-close (event) (reset! *store None) (render-if-mounted!) (shared/console-error! "|Lost connection!")
           :examples $ []
           :schema $ quote $ Fn browser/EventHost (-> Unit) (:features :io :js-ffi :state)
         'on-ws-open $ %{} 'CodeEntry (:doc |)
@@ -157,13 +156,7 @@
           :examples $ []
           :schema $ quote $ Fn browser/EventHost (-> Unit) (:features :io :js-ffi :state)
         'reload! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn reload! () (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (add-watch! *store :changes on-store-change!)
-            add-watch! *states :changes $ fn (states prev)
-              hint-fn $ Fn (Map respo.schema/CoordKey respo.schema/StateValue) (Map respo.schema/CoordKey respo.schema/StateValue) (-> Unit) (:features :io :state)
-              render-app! render!
-              , &unit
-            render-app! render!
-            println "|Code updated."
+          :code $ quote $ defn reload! () (clear-cache!) (render-app! render!) (println "|Code updated.")
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'render-app! $ %{} 'CodeEntry (:doc |)
@@ -180,6 +173,12 @@
               :features :io :state
             -> Unit
             :features :io :js-ffi :state
+        'render-if-mounted! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn render-if-mounted! ()
+            when @*mounted? $ render-app! render!
+            , &unit
+          :examples $ []
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'simulate-login! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn simulate-login! ()
             match
@@ -2877,9 +2876,19 @@
         'reel-reducer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reel-reducer (reel updater op sid op-id op-time dev?)
             let
-                tag-name $ if (enum? op)
-                  decode-map-as (&enum:nth op 0) Tag
-                  , :unknown
+                tag-name $ let
+                    text $ trim $ format-cirru-edn op
+                    parts $ split text "| "
+                    first-tok $ .unwrap-or (nth parts 0) |
+                    raw $ if (= first-tok |%::)
+                      .unwrap-or (nth parts 2) |
+                      if (= first-tok |::)
+                        .unwrap-or (nth parts 1) |
+                        , |
+                  if
+                    or (starts-with? raw |') (starts-with? raw |:)
+                    to-tag $ slice raw 1
+                    , :unknown
               if
                 starts-with? (str tag-name) |:reel/
                 if (= tag-name :reel/reset)
@@ -3565,9 +3574,9 @@
               (:none)
                 if (enum? value)
                   .foldl
-                    range 1 $ .count value
+                    range 1 $ &enum:count value
                     , value $ fn (acc idx)
-                      hint-fn $ Fn AnyEnum Number (-> AnyEnum) (:open :decode)
+                      hint-fn $ Fn Dynamic Number (-> Dynamic) (:open :decode)
                       assoc acc idx $ struct-tree-input $ .unwrap (nth value idx)
                   match
                     try-decode-map-as value $ Map Dynamic Dynamic

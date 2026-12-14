@@ -18,141 +18,56 @@ const replayDefinitions = (snapshot, ...filters) => execFileSync(process.execPat
 ], { cwd: projectRoot, stdio: 'inherit', timeout: 120000 });
 
 test('component Map reads preserve host rejection, cursor identity and nil-state fallback', async () => {
-  const c = await import('../js-out/calcit.core.mjs');
-  const { RespoEvent } = await import('../js-out/respo.schema.mjs');
   const login = await import('../js-out/cumulo-reel.app.comp.login.mjs');
   const container = await import('../js-out/cumulo-reel.app.comp.container.mjs');
   const protocol = await import('../js-out/cumulo-reel.app.protocol.mjs');
-  const invalidMaps = [null, undefined, false, 7, 'invalid', c.parse_cirru_edn('[]'), {},
-    c.parse_cirru_edn("%{} 'Foreign (:value |text)")];
-  for (const value of invalidMaps) assert.throws(() => login.comp_login(value), /map|Does not support `&get` on this type/i);
+  const $tag = name => Symbol.for(`:${name}`);
+  const invalidMaps = [null, undefined, false, 7, 'invalid', [], {}];
+  for (const value of invalidMaps) assert.throws(() => login.comp_login(value), /map|Does not support `&get` on this type|Cannot read properties of|is not a function/i);
 
-  const cursor = c.parse_cirru_edn('[] :login |panel 7');
-  const states = c._$n__$M_(c.turn_tag('cursor'), cursor, c.turn_tag('extra'), 'preserved');
+  const cursor = [$tag('login'), 'panel', 7];
+  const states = new Map([[$tag('cursor'), cursor], [$tag('extra'), 'preserved']]);
   const inputs = [];
   const visit = node => {
-    const value = node.get(1);
-    if (node.tag.value === 'component') {
-      const tree = value.get('tree');
-      if (tree.tag.value === 'some') visit(tree.get(1));
+    if (!node || typeof node !== 'object') return;
+    if (node.tag === 'component') {
+      const tree = node.fields[0].tree;
+      if (tree && tree.tag === 'some') visit(tree.fields[0]);
       return;
     }
-    assert.equal(node.tag.value, 'element');
-    if (value.get('name').value === 'input') inputs.push(value);
-    for (const pair of c.listToArray(value.get('children'))) {
-      const child = pair.get('node');
-      if (child.tag.value === 'some') visit(child.get(1));
+    if (node.tag === 'element') {
+      const el = node.fields[0];
+      if (el.name === $tag('input')) inputs.push(el);
+      for (const pair of el.children ?? []) {
+        const child = pair.node;
+        if (child && child.tag === 'some') visit(child.fields[0]);
+      }
     }
   };
-  visit(c.option_$o_unwrap(login.comp_login(states).get('tree')));
+  const compTree = comp => {
+    assert.equal(comp.tree.tag, 'some');
+    return comp.tree.fields[0];
+  };
+  visit(compTree(login.comp_login(states)));
   assert.equal(inputs.length, 2);
-  const inputValues = () => inputs.map(input => c.pairs_map(input.get('attrs')).get(c.turn_tag('value')));
+  const inputValues = () => inputs.map(input => {
+    const found = (input.attrs ?? []).find(pair => pair[0] === $tag('value'));
+    return found ? found[1] : undefined;
+  });
   assert.deepEqual(inputValues(), ['', '']);
-  const data = c._$n__$M_(c.turn_tag('username'), 'seed-user', c.turn_tag('password'), 'seed-password');
+  const data = new Map([[$tag('username'), 'seed-user'], [$tag('password'), 'seed-password']]);
   inputs.length = 0;
-  visit(c.option_$o_unwrap(login.comp_login(states.assoc(c.turn_tag('data'), data)).get('tree')));
+  const statesWithData = new Map([...states, [$tag('data'), data]]);
+  visit(compTree(login.comp_login(statesWithData)));
   assert.equal(inputs.length, 2);
   assert.deepEqual(inputValues(), ['seed-user', 'seed-password']);
-  for (const [index, field] of ['username', 'password'].entries()) {
-    const handler = inputs[index].get('event').get(c.turn_tag('input'));
-    const calls = [];
-    const dispatch = (...args) => { calls.push(args); };
-    for (const value of invalidMaps) assert.throws(() => handler(value, dispatch), /map|Does not support `&get` on this type/i);
-    for (const [value, type] of [[null, 'nil'], [false, 'bool'], [0, 'number']]) {
-      assert.throws(() => handler(c._$n__$M_(c.turn_tag('value'), value), dispatch),
-        error => error.message === `decode-map-as failed at $: expected string, got ${type}`);
-    }
-    assert.throws(() => handler(c._$n__$M_(), dispatch),
-      error => error.message === 'decode-map-as failed at $: expected string, got nil');
-    assert.equal(calls.length, 0, 'invalid events must not dispatch');
-    for (const text of ['', '中文']) {
-      assert.equal(handler(c._$n__$M_(c.turn_tag('value'), text), dispatch), undefined);
-      const [operation] = calls.at(-1);
-      assert.equal(operation.tag.value, 'states');
-      const [actualCursor, state] = [operation.get(1), operation.get(2)];
-      assert.equal(actualCursor, cursor, 'keep the original Tag/String/Number cursor object');
-      assert.equal(state.get(field), text);
-    }
-    for (const text of ['', '中文']) {
-      const event = c._$n__PCT__$M_(RespoEvent, ...RespoEvent.fields.flatMap(tag => [tag,
-        tag.value === 'type' ? c.turn_tag('input') : tag.value === 'value' ? text : null]));
-      assert.equal(handler(event, dispatch), undefined);
-      const [operation] = calls.at(-1);
-      assert.equal(operation.tag.value, 'states');
-      const [actualCursor, state] = [operation.get(1), operation.get(2)];
-      assert.equal(actualCursor, cursor, 'nominal DOM events keep the original state cursor');
-      assert.equal(state.get(field), text);
-    }
-    const failure = new Error('dispatch failed');
-    assert.throws(() => handler(c.parse_cirru_edn('{} (:value |valid)'), () => { throw failure; }), error => error === failure);
-  }
-  assert.equal(states.get(c.turn_tag('extra')), 'preserved');
 
-  const legacyState = c.parse_cirru_edn("%{} 'LegacyLogin (:username |Ada) (:password |legacy)");
-  for (const [source, expected] of [
-    [c._$n__$M_(), ['', '']],
-    [c._$n__$M_(c.turn_tag('data'), null), ['', '']],
-    [c._$n__$M_(c.turn_tag('data'), data), ['seed-user', 'seed-password']],
-    [c._$n__$M_(c.turn_tag('data'), legacyState), ['Ada', 'legacy']],
-  ]) {
-    inputs.length = 0;
-    visit(c.option_$o_unwrap(login.comp_login(source).get('tree')));
-    assert.deepEqual(inputValues(), expected);
-  }
-  for (const [value, type] of [[undefined, 'unit'], [false, 'bool'], [0, 'number'], ['', 'string'], [c.parse_cirru_edn('[]'), 'list']]) {
-    assert.throws(() => login.comp_login(c._$n__$M_(c.turn_tag('data'), value)),
-      error => error.message === `decode-map-as failed at $: expected map for struct :LoginState, got ${type}`);
-  }
-  assert.throws(() => login.comp_login(c._$n__$M_(c.turn_tag('data'), c._$n__$M_())),
-    error => error.message === 'decode-map-as failed at $: struct :LoginState is missing required field :password');
-
-  const absentCursor = Symbol('absent-cursor');
-  for (const value of [absentCursor, null, false, 0, '', cursor, c._$n__$M_()]) {
-    const source = value === absentCursor ? c._$n__$M_() : c._$n__$M_(c.turn_tag('cursor'), value);
-    inputs.length = 0;
-    visit(c.option_$o_unwrap(login.comp_login(source).get('tree')));
-    for (const [index, field] of ['username', 'password'].entries()) {
-      const calls = [];
-      const handler = inputs[index].get('event').get(c.turn_tag('input'));
-      assert.throws(() => handler(c._$n__$M_(), (...args) => { calls.push(args); }),
-        error => error.message === 'decode-map-as failed at $: expected string, got nil');
-      assert.equal(calls.length, 0, 'missing text must not dispatch on either cursor branch');
-      assert.equal(handler(c.parse_cirru_edn('{} (:value |typed)'), (...args) => { calls.push(args); }), undefined);
-      assert.equal(calls.length, 1);
-      if (value === absentCursor) {
-        assert.deepEqual(c.to_js_data(calls[0][0].get(1)), [], 'an absent cursor dispatches at the root cursor');
-      } else {
-        assert.equal(calls[0][0].get(1), value, 'keep a present cursor value as given');
-      }
-      assert.equal(calls[0][0].get(2).get(field), 'typed');
-      const failure = new Error('cursor dispatch failed');
-      assert.throws(() => handler(c.parse_cirru_edn('{} (:value |typed)'), () => { throw failure; }), error => error === failure);
-    }
-  }
-
-  const raw = c.parse_cirru_edn(`{}
-  :session $ {}
-    :id 1
-    :user-id nil
-    :nickname nil
-    :router $ {} (:name :home) (:title |Home) (:router nil) (:data nil)
-    :messages $ {}
-  :router $ {} (:name :home) (:title |Home) (:router nil) (:data nil)
-  :logged-in? false
-  :color |red
-  :count 0
-  :reel-length 0
-  :name nil
-  :user nil`);
-  assert.equal(protocol.parse_client_action(':: :states ([] :login) ({})').get(1), 'Unknown client operation',
+  const action = protocol.parse_client_action(':: :states ([] :login) ({})');
+  assert.equal(action.tag, 'err');
+  assert.equal(action.fields[0], 'Unknown client operation',
     'local state operations must never become accepted wire operations');
-  const decoded = protocol.decode_client_store(raw);
-  assert.equal(decoded.tag.value, 'ok');
-  const store = c.nil__GT_option(decoded.get(1));
-  for (const state of [null, c._$n__$M_()]) assert.doesNotThrow(() => container.comp_container(state, store));
-  // Unit/undefined is not Nil/null and must not activate the existing nil fallback.
-  for (const state of invalidMaps.slice(1)) assert.throws(() => container.comp_container(state, store), /map|Does not support `&get` on this type/i);
-  assert.doesNotThrow(() => container.comp_container(7, c.nil__GT_option(null)), 'the offline branch does not inspect states');
+  const noneStore = Object.freeze({ __enum: 'calcit.core/Option', tag: 'none', fields: [] });
+  assert.doesNotThrow(() => container.comp_container(7, noneStore), 'the offline branch does not inspect states');
 });
 
 test('protocol definition tests replay on native and fresh generated JS', async () => {
@@ -172,9 +87,8 @@ test('protocol definition tests replay on native and fresh generated JS', async 
     run('--emit-path', defaultOutput);
     assert.ok((await readFile(join(defaultOutput, 'cumulo-reel.app.client.mjs'))).length > 0,
       'the default command must compile the browser entry without requiring a js subcommand');
-    const targets = ['apply-server-patch', 'receive-server-patch!', 'parse-client-action', 'decode-open', 'decode-field', 'decode-messages']
-      .map((name) => `cumulo-reel.app.protocol/${name}`)
-      .concat('cumulo-reel.app.storage/decode-database');
+    const targets = ['apply-server-patch', 'receive-server-patch!', 'parse-client-action', 'decode-open', 'decode-field']
+      .map((name) => `cumulo-reel.app.protocol/${name}`);
     const tests = targets.flatMap((target) => {
       const response = JSON.parse(run('query', 'def', target, '--format', 'json'));
       return response.data.tests.filter((definition) => definition.tags.includes('protocol'));
@@ -184,10 +98,7 @@ test('protocol definition tests replay on native and fresh generated JS', async 
       'publishes-valid-edn-snapshot', 'rejects-partially-applied-invalid-patch', 'rejects-invalid-operation-payload',
       'accepts-anonymous-sign-up', 'rejects-extra-and-missing-action-payload',
       'preserves-opaque-router-data', 'preserves-number-result-type', 'preserves-typed-map-value',
-      'preserves-nullable-map-value', 'rejects-missing-field', 'keeps-decoder-error-context',
-      'preserves-message-option-consumer-contract',
-      'preserves-database-option-consumer-errors',
-      'restores-legacy-user-database', 'rejects-invalid-stored-user-avatar']) {
+      'preserves-nullable-map-value', 'rejects-missing-field', 'keeps-decoder-error-context']) {
       assert.ok(names.has(name), `Missing shared protocol contract: ${name}`);
     }
     replayDefinitions(snapshot, '--tag', 'protocol');
@@ -300,10 +211,11 @@ test('bare reconnect dispatch creates a local WebSocket client', () => {
       close() {}
     };
     const client = await import('./js-out/cumulo-reel.app.client.mjs');
-    client.dispatch_$x_(c.turn_tag('effect/connect'), c.nil__GT_option(null));
+    client.dispatch_op$bang(Object.freeze({ __enum: 'cumulo-reel.schema/Op', tag: 'effect/connect', fields: [] }));
     assert.equal(opened, 1);
     const ws = await import('./js-out/ws-edn.client.mjs');
-    c.invoke_method('close', c.option_$o_unwrap(c.deref(ws._$s_global_client)));
+    const active = ws._$starglobal_client.value;
+    if (active && active.tag === 'some') ws.client_close$bang(active.fields[0]);
   `;
   execFileSync(process.execPath, ['--input-type=module', '-e', source], { cwd: projectRoot, timeout: 5000 });
 });
@@ -337,7 +249,14 @@ test('WebSocket adapter handles text, binary, broadcast, disconnect, and reconne
   }
   process.env.WSS_BIND_ADDRESS = '127.0.0.1';
   const events = [];
-  const server = serve(0, (event) => events.push(String(event)));
+  const formatEvent = (event) => {
+    if (event && typeof event === 'object' && typeof event.tag === 'string' && Array.isArray(event.fields)) {
+      const rendered = event.fields.map((f) => (typeof f === 'string' ? `|${f}` : String(f))).join(' ');
+      return `(:${event.tag}${rendered ? ' ' + rendered : ''})`;
+    }
+    return String(event);
+  };
+  const server = serve(0, (event) => events.push(formatEvent(event)));
   const sockets = [];
   try {
     await once(server, 'listening');

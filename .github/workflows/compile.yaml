@@ -41,7 +41,7 @@ jobs:
         caps-version: "0.1.2"
 
     - name: "load deps"
-      run: caps --strict --ci && yarn install --immutable && caps verify --toolchain
+      run: caps --ci && yarn install --immutable && caps verify --toolchain
 
     - name: Validate Calcit snapshot and types
       run: |

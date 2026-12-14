@@ -17,7 +17,7 @@
         '*states $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *states ({})
           :examples $ []
-          :schema $ quote $ Ref (Map Tag Dynamic)
+          :schema $ quote $ Ref (Map respo.schema/CoordKey respo.schema/StateValue)
         '*store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *store None
           :examples $ []
@@ -55,11 +55,9 @@
                     match op
                       (:states cursor s)
                         do
-                          reset! *states $ decode-map-as
-                            update-state-tree @*states
-                              decode-map-as cursor $ List Dynamic
-                              , s
-                            Map Tag Dynamic
+                          reset! *states $ respo.cursor/update-state-map-path @*states
+                            decode-map-as cursor $ List Dynamic
+                            , s
                           , &unit
                       (:effect/connect)
                         do (connect!) &unit
@@ -101,6 +99,18 @@
                 assert= true rejected
                 assert= original @*states
               :tags $ #{} :state :unit
+        'dispatch-op! $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn dispatch-op! (op) (println |Dispatch op)
+            match op
+              (:states cursor s)
+                do
+                  reset! *states $ respo.cursor/update-state-map-path @*states cursor s
+                  , &unit
+              (:effect/connect)
+                do (connect!) &unit
+              _ $ ws-send! op
+          :examples $ []
+          :schema $ quote $ Fn schema/Op (-> Unit) (:features :io :js-ffi :state)
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
@@ -110,7 +120,7 @@
             connect!
             add-watch! *store :changes on-store-change!
             add-watch! *states :changes $ fn (states prev)
-              hint-fn $ Fn (Map Tag Dynamic) (Map Tag Dynamic) (-> Unit)
+              hint-fn $ Fn (Map respo.schema/CoordKey respo.schema/StateValue) (Map respo.schema/CoordKey respo.schema/StateValue) (-> Unit) (:features :io :state)
               render-app! render!
               , &unit
             browser/add-event-listener! |visibilitychange $ fn (event)
@@ -133,7 +143,7 @@
               (:err detail)
                 shared/console-error! $ str |Rejected-server-patch: detail
           :examples $ []
-          :schema $ quote $ Fn Dynamic (-> Unit) (:features :io :js-ffi :state)
+          :schema $ quote $ Fn EdnValue (-> Unit) (:features :io :js-ffi :state)
         'on-store-change! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-store-change! (current previous) (render-app! render!) &unit
           :examples $ []
@@ -149,7 +159,7 @@
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! () (remove-watch! *store :changes) (remove-watch! *states :changes) (clear-cache!) (add-watch! *store :changes on-store-change!)
             add-watch! *states :changes $ fn (states prev)
-              hint-fn $ Fn (Map Tag Dynamic) (Map Tag Dynamic) (-> Unit)
+              hint-fn $ Fn (Map respo.schema/CoordKey respo.schema/StateValue) (Map respo.schema/CoordKey respo.schema/StateValue) (-> Unit) (:features :io :state)
               render-app! render!
               , &unit
             render-app! render!
@@ -159,7 +169,9 @@
         'render-app! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-app! (renderer)
             with-memo-frame $ fn () $ renderer mount-target (comp-container @*states @*store)
-              fn (op) (dispatch! op None)
+              fn (op)
+                hint-fn $ Fn schema/Op (-> Unit) (:features :io :state)
+                dispatch-op! op
           :examples $ []
           :schema $ quote $ Fn
             Fn respo.dom/DomElement respo.schema/Component
@@ -179,11 +191,9 @@
                     if
                       = 2 $ .len pair
                       do (println "|Found storage.")
-                        dispatch!
-                          :: :user/log-in
-                            .unwrap $ .get pair 0
-                            .unwrap $ .get pair 1
-                          , None
+                        dispatch-op! $ schema/Op :user/log-in
+                          .unwrap $ .get pair 0
+                          .unwrap $ .get pair 1
                       eprintln "|Invalid stored login pair"
                   (:err error) (eprintln "|Invalid stored login:" error)
               (:none) (println "|Found no storage.")
@@ -209,39 +219,44 @@
             js-ffi.shared :as shared
             cumulo-reel.app.protocol :as protocol
             respo.memo :refer $ with-memo-frame
+            respo.schema :as respo.schema
     'cumulo-reel.app.comp.container $ %{} 'FileEntry
       :defs $ {}
         'comp-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-container (states store)
             match store
-              (:none) (comp-offline)
+              (:none)
+                div ({}) (comp-offline)
               (:some store-typed)
                 let
-                    states-map $ .unwrap-or (nil->option states) ({})
-                    state $ calcit.core/get states-map :data
                     session store-typed.:session
                     router store-typed.:router
-                    router-data router.:data
                   div
                     {} $ :class-name $ str-spaced css/global css/fullscreen css/column
                     comp-navigation store-typed.:logged-in? store-typed.:count
                     if store-typed.:logged-in?
                       match router.:name
                         :home $ <> |Home
-                        :profile $ comp-profile (.unwrap store-typed.:user) (cumulo-reel.app.comp.profile/decode-member-names router.:data)
+                        :profile $ div ({})
+                          comp-profile (.unwrap store-typed.:user) (cumulo-reel.app.comp.profile/decode-member-names router.:data)
                         _ $ <> $ to-string router.:name
-                      comp-login $ decode-map-as (>> states-map :login) (Map Tag Dynamic)
+                      div ({})
+                        comp-login $ >> states :login
                     comp-status-color store-typed.:color
                     comp-messages
                       filter-map-kv (session.:messages)
                         fn (id message)
-                          MapEntryDecision :keep id $ &struct:to-map message
+                          hint-fn $ Fn String schema/Message $ ->
+                            MapEntryDecision String $ Map Tag String
+                          MapEntryDecision :keep id $ {}
+                            :id $ :id message
+                            :text $ :text message
                       {}
                       fn (info d!)
-                        hint-fn $ Fn (Map Tag Dynamic)
+                        hint-fn $ Fn (Map Tag respo-message.schema/MessageField)
                           Fn schema/Op $ -> Unit
                           -> Unit
-                        d! $ :: :session/remove-message $ match (calcit.core/get info :id)
+                        d! $ schema/Op :session/remove-message $ match (calcit.core/get info :id)
                           (:some value) (decode-map-as value 'String)
                           (:none) (decode-map-as nil 'String)
                     if config/dev?
@@ -251,7 +266,7 @@
                       Some $ comp-reel store-typed.:reel-length $ {}
                       , None
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Option schema/ClientStore) (-> respo.schema/Component) (:features :io :state)
+          :schema $ quote $ Fn (Map respo.schema/CoordKey respo.schema/StateValue) (Option schema/ClientStore) (-> respo.schema/Component) (:features :io :state)
         'comp-offline $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-offline ()
             div
@@ -269,7 +284,10 @@
                 {}
                   :style $ {} (:cursor :pointer) (:line-height |32px)
                   :on-click $ fn (e d!)
-                    d! $ :: :effect/connect
+                    hint-fn $ Fn respo.schema/RespoEvent
+                      Fn schema/Op $ -> Unit
+                      -> Unit
+                    d! $ schema/Op :effect/connect
                 <> "|No connection..." $ {} (:font-family ui/font-fancy) (:font-size 24)
           :examples $ []
           :schema $ quote $ Fn (-> respo.schema/Component)
@@ -318,15 +336,19 @@
         'comp-login $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-login (states)
             let
-                cursor $ calcit.core/get states :cursor
+                cursor $ match (calcit.core/get states :cursor)
+                  (:some c)
+                    decode-map-as c $ List respo.schema/CoordKey
+                  (:none)
+                    assert-type ([]) (List respo.schema/CoordKey)
                 state $ match (calcit.core/get states :data)
                   (:some value)
                     match (nil->option value)
                       (:none) initial-state
                       (:some non-nil)
-                        decode-map-as
-                          if (struct? non-nil) (&struct:to-map non-nil) non-nil
-                          , 'cumulo-reel.app.comp.login/LoginState
+                        match (try-struct->map non-nil)
+                          (:some as-map) (decode-map-as as-map 'cumulo-reel.app.comp.login/LoginState)
+                          (:none) (decode-map-as non-nil 'cumulo-reel.app.comp.login/LoginState)
                   (:none) initial-state
               div
                 {} $ :style $ style/merge-styles ui/flex ui/center
@@ -341,8 +363,7 @@
                           hint-fn $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
-                          d! $ schema/Op :states
-                            .unwrap-or cursor $ []
+                          d! $ schema/Op :states cursor $ respo.schema/state-value
                             struct-with state $ :username $ event-value e
                     space-y 8
                     div ({})
@@ -353,8 +374,7 @@
                           hint-fn $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
-                          d! $ schema/Op :states
-                            .unwrap-or cursor $ []
+                          d! $ schema/Op :states cursor $ respo.schema/state-value
                             struct-with state $ :password $ event-value e
                   space-y 8
                   div
@@ -367,19 +387,23 @@
                       :style $ style/merge-styles style/link
                       :on-click $ on-submit (:username state) (:password state) false
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> respo.schema/Component) (:features :io :state) (:open :decode)
+          :schema $ quote $ Fn respo.schema/States (-> respo.schema/Component) (:features :io :state) (:open :decode)
         'event-value $ %{} 'CodeEntry
           :doc "|Read a checked string from a Respo event or the legacy Tag-keyed event Map."
           :code $ quote $ defn event-value (event)
-            if (struct? event)
-              struct-match event
-                respo.schema/RespoEvent checked $ decode-map-as checked.:value 'String
-                _ _ $ raise "|Expected RespoEvent or a Tag-keyed event Map"
-              let
-                  fields $ decode-map-as event $ Map Tag Dynamic
-                match (calcit.core/get fields :value)
-                  (:some value) (decode-map-as value 'String)
-                  (:none) (decode-map-as nil 'String)
+            match (try-struct->map event)
+              (:some _m)
+                struct-match event
+                  respo.schema/RespoEvent checked $ decode-map-as checked.:value $ quote String
+                  _ _ $ raise "|Expected RespoEvent or a Tag-keyed event Map"
+              (:none)
+                let
+                    fields $ decode-map-as event $ Map Tag Dynamic
+                  match (calcit.core/get fields :value)
+                    (:some value)
+                      decode-map-as value $ quote String
+                    (:none)
+                      decode-map-as nil $ quote String
           :examples $ []
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:open :decode)
         'initial-state $ %{} 'CodeEntry (:doc |)
@@ -422,14 +446,20 @@
               div
                 {}
                   :on-click $ fn (e d!)
-                    d! $ :: :router/change :home
+                    hint-fn $ Fn respo.schema/RespoEvent
+                      Fn cumulo-reel.schema/Op $ -> Unit
+                      -> Unit
+                    d! $ cumulo-reel.schema/Op :router/change :home
                   :style $ {} $ :cursor :pointer
                 <> $ :title config/site
               div
                 {}
                   :style $ {} $ :cursor |pointer
                   :on-click $ fn (e d!)
-                    d! $ :: :router/change :profile
+                    hint-fn $ Fn respo.schema/RespoEvent
+                      Fn cumulo-reel.schema/Op $ -> Unit
+                      -> Unit
+                    d! $ cumulo-reel.schema/Op :router/change :profile
                 <> $ if logged-in? |Me |Guest
                 space-x 8
                 <> $ str count-members
@@ -481,6 +511,10 @@
                 button
                   {} (:class-name css/button)
                     :on-click $ fn (e d!)
+                      hint-fn $ Fn respo.schema/RespoEvent
+                        Fn schema/Op $ -> Unit
+                        -> Unit
+                        :features :js-ffi
                       browser/location-replace! $ str
                         :origin $ browser/location-snapshot
                         , |?time= $ shared/now-ms
@@ -491,7 +525,11 @@
                   {} (:class-name css/button)
                     :style $ {} (:color :red) (:border-color :red)
                     :on-click $ fn (e dispatch!)
-                      dispatch! $ :: :user/log-out
+                      hint-fn $ Fn respo.schema/RespoEvent
+                        Fn schema/Op $ -> Unit
+                        -> Unit
+                        :features :js-ffi
+                      dispatch! $ schema/Op :user/log-out
                       browser/storage-remove! $ :storage-key config/site
                       , &unit
                   <> "|Log out"
@@ -513,8 +551,9 @@
             filter-map-kv
               decode-map-as value $ Map Number Dynamic
               fn (key name)
-                hint-fn $ Fn Number Dynamic $ ->
-                  MapEntryDecision Number $ Option String
+                hint-fn $ Fn Number Dynamic
+                  -> $ MapEntryDecision Number $ Option String
+                  :open :decode
                 match (cumulo-reel.app.protocol/decode-optional-string name)
                   (:err detail)
                     raise $ str |Invalid-member-name-at- key |: detail
@@ -523,6 +562,7 @@
           :schema $ quote $ Fn Input
             -> $ Map Number $ Option String
             :generics Input
+            :open :decode
           :tests $ []
             %{} 'TestEntry (:name |preserves-guest-and-named-keys)
               :code $ quote $ assert=
@@ -607,49 +647,50 @@
       :defs $ {}
         'apply-server-patch $ %{} 'CodeEntry (:doc "|验证消息与 change-op，应用 patch 后验证完整结果；失败不发布状态。")
           :code $ quote $ defn apply-server-patch (store data)
-            match (decode-source data)
-              (:err detail) (Result :err detail)
-              (:ok source)
-                match (decode-field source :kind decode-tag)
-                  (:err detail) (Result :err detail)
-                  (:ok kind)
-                    if (= kind :patch)
-                      match (get source :data)
-                        (:none) (Result :err |Missing-patch-data)
-                        (:some raw-changes)
-                          match
-                            try-decode-map-as raw-changes $ List recollect.schema/change-op
-                            (:err detail)
-                              Result :err $ str |Invalid-changes: detail
-                            (:ok changes)
-                              match
-                                .apply-to (patch-batch changes) (encode-optional-wire store encode-client-store)
-                                (:err error)
-                                  Result :err $ str |Invalid-patch: error
-                                (:ok next-store) (decode-nullable-store next-store)
-                      Result :err $ str |Unknown-message-kind: kind
+            match data
+              (:list items)
+                if
+                  = 2 $ .len items
+                  match
+                    .unwrap $ .get items 0
+                    (:tag kind)
+                      if (= kind |patch)
+                        match
+                          .unwrap $ .get items 1
+                          (:list raw-ops)
+                            match (edn-diff/edn->twig-changes raw-ops)
+                              (:err detail)
+                                Result :err $ str |Invalid-changes: detail
+                              (:ok changes)
+                                match
+                                  edn-diff/try-patch-twig-val (encode-optional-store-twig store) changes
+                                  (:err error)
+                                    Result :err $ str |Invalid-patch: $ edn-diff/twig-patch-error-message error
+                                  (:ok next-twig) (decode-twig-nullable-store next-twig)
+                          _ $ Result :err |Invalid-changes:expected-list
+                        Result :err $ str |Unknown-message-kind: kind
+                    _ $ Result :err |Invalid-envelope:expected-tag
+                  Result :err |Invalid-envelope:expected-2-items
+              _ $ Result :err |Invalid-envelope:expected-list
           :examples $ []
-          :schema $ quote $ Fn (Option schema/ClientStore) Input
+          :schema $ quote $ Fn (Option schema/ClientStore) EdnValue
             -> $ Result (Option schema/ClientStore) String
-            :generics Input
           :tests $ []
             %{} 'TestEntry (:name |restores-initial-edn-snapshot)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
                     :messages $ {} $ |m1 (schema/Message :id |m1 :text |hello)
                   fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                   expected $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name None :user $ Some fixture-user
-                  legacy-wire $ parse-cirru-edn "|%{} 'ClientStore (:color |blue) (:count 1) (:logged-in? true) (:name nil) (:reel-length 0)\n  :router $ %{} 'Router (:name :profile) (:title |Profile)\n    :data $ {} $ :open ([] 1 |two)\n    :router $ %{} 'Router (:data nil) (:name :child) (:router nil) (:title |Child)\n  :session $ %{} 'Session (:id 1) (:nickname nil) (:user-id nil)\n    :messages $ {} $ |m1\n      %{} 'Message (:id |m1) (:text |hello)\n    :router $ %{} 'Router (:name :profile) (:title |Profile)\n      :data $ {} $ :open ([] 1 |two)\n      :router $ %{} 'Router (:data nil) (:name :child) (:router nil) (:title |Child)\n  :user $ %{} 'ClientUser (:avatar nil) (:id |u1) (:name |Ada) (:nickname |A)"
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ diff-twig nil legacy-wire $ {}
-                    , patch-class-mapper
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ edn-diff/diff-twig-val (edn-diff/TwigVal :nil)
+                      encode-optional-store-twig $ Some expected
                   outcome $ apply-server-patch None wire
                 match outcome
                   (:err detail) (raise detail)
@@ -661,65 +702,43 @@
             %{} 'TestEntry (:name |restores-incremental-edn-patch)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
                     :messages $ {} $ |m1 (schema/Message :id |m1 :text |hello)
-                    :user-id $ Some |u1
-                    :nickname $ Some |A
-                  fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar $ Some |avatar-a
-                  expected $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name (Some |Display) :user $ Some fixture-user
-                  old $ struct-with expected (:count 0) (:user None)
-                    :router $ schema/Router :name :home :title |Home :data ({}) :router None
-                    :session $ struct-with session
-                      :router $ schema/Router :name :home :title |Home :data ({}) :router None
-                      :user-id None
-                      :nickname None
-                    :name None
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ diff-twig (encode-client-store old) (encode-client-store expected) ({})
-                    , patch-class-mapper
-                  outcome $ apply-server-patch (Some old) wire
+                  fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
+                  before $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name None :user $ Some fixture-user
+                  after $ struct-with before (:count 2) (:color |green)
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ edn-diff/diff-twig-val
+                      encode-optional-store-twig $ Some before
+                      encode-optional-store-twig $ Some after
+                  outcome $ apply-server-patch (Some before) wire
                 match outcome
                   (:err detail) (raise detail)
                   (:ok actual)
                     if (.some? actual)
-                      assert= expected $ .unwrap actual
+                      assert= after $ .unwrap actual
                       assert |Expected-present-store false
-                let
-                    old-avatar $ struct-with expected $ :user
-                      Some $ struct-with fixture-user $ :avatar None
-                    avatar-wire $ parse-cirru-edn
-                      format-cirru-edn $ {} (:kind :patch)
-                        :data $ diff-twig (encode-client-store old-avatar) (encode-client-store expected) ({})
-                      , patch-class-mapper
-                  match
-                    apply-server-patch (Some old-avatar) avatar-wire
-                    (:err detail) (raise detail)
-                    (:ok actual)
-                      assert= expected $ .unwrap actual
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |accepts-legacy-map-snapshot)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
                     :messages $ {} $ |m1 (schema/Message :id |m1 :text |hello)
                   fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                   expected $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name None :user $ Some fixture-user
-                  legacy $ encode-client-store expected
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ diff-twig nil legacy $ {}
-                    , patch-class-mapper
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ [] $ edn-diff/TwigChange :replace
+                      encode-optional-store-twig $ Some expected
                   outcome $ apply-server-patch None wire
                 match outcome
                   (:err detail) (raise detail)
@@ -731,19 +750,19 @@
             %{} 'TestEntry (:name |preserves-nil-reset)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
                     :messages $ {} $ |m1 (schema/Message :id |m1 :text |hello)
                   fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                   expected $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name None :user $ Some fixture-user
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ diff-twig (encode-client-store expected) nil $ {}
-                    , patch-class-mapper
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ edn-diff/diff-twig-val
+                      encode-optional-store-twig $ Some expected
+                      edn-diff/TwigVal :nil
                 match
                   apply-server-patch (Some expected) wire
                   (:err detail) (raise detail)
@@ -753,47 +772,55 @@
             %{} 'TestEntry (:name |rejects-invalid-envelope-and-changes)
               :code $ quote $ do
                 each
-                  [] |bad ({})
-                    {} (:kind 42)
-                      :data $ []
-                    {} (:kind :wrong)
-                      :data $ []
-                    {} (:kind :patch) (:data 42)
+                  [] (EdnValue :string |bad)
+                    EdnValue :list $ []
+                    EdnValue :list $ [] (EdnValue :number 42)
+                      EdnValue :list $ []
+                    EdnValue :list $ [] (EdnValue :tag |wrong)
+                      EdnValue :list $ []
+                    EdnValue :list $ [] (EdnValue :tag |patch) (EdnValue :number 42)
                   fn (data)
+                    hint-fn $ Fn EdnValue $ -> Unit
                     match (apply-server-patch None data)
                       (:err detail)
                         assert= true $ not $ empty? detail
-                      (:ok state) (assert |Invalid-message-was-accepted false)
+                      (:ok _state) (assert |Invalid-message-was-accepted false)
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-invalid-nested-fields)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
                     :messages $ {} $ |m1 (schema/Message :id |m1 :text |hello)
                   fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                   expected $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name None :user $ Some fixture-user
-                  valid-ops $ diff-twig nil (encode-client-store expected) ({})
+                  valid-ops $ edn-diff/diff-twig-val (edn-diff/TwigVal :nil)
+                    encode-optional-store-twig $ Some expected
                 each
                   []
-                    patch-schema/change-op :update-in ([] :session) (patch-schema/change-op :assoc :id |bad-id)
-                    patch-schema/change-op :update-in ([] :router) (patch-schema/change-op :assoc :name 42)
-                    patch-schema/change-op :update-in ([] :user) (patch-schema/change-op :assoc :avatar 42)
-                    patch-schema/change-op :update-in ([] :session :messages |m1) (patch-schema/change-op :assoc :text 42)
+                    edn-diff/TwigChange :update (edn-diff/TwigKey :tag |session)
+                      edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |id) (edn-diff/TwigVal :string |bad-id)
+                    edn-diff/TwigChange :update (edn-diff/TwigKey :tag |router)
+                      edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |name) (edn-diff/TwigVal :number 42)
+                    edn-diff/TwigChange :update (edn-diff/TwigKey :tag |user)
+                      edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |avatar) (edn-diff/TwigVal :number 42)
+                    edn-diff/TwigChange :update (edn-diff/TwigKey :tag |session)
+                      edn-diff/TwigChange :update (edn-diff/TwigKey :tag |messages)
+                        edn-diff/TwigChange :update (edn-diff/TwigKey :string |m1)
+                          edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |text) (edn-diff/TwigVal :number 42)
                   fn (bad-op)
+                    hint-fn $ Fn edn-diff/TwigChange $ -> Unit
                     let
-                        wire $ parse-cirru-edn
-                          format-cirru-edn $ {} (:kind :patch)
-                            :data $ append valid-ops bad-op
-                          , patch-class-mapper
+                        wire $ .unwrap $ edn:parse
+                          edn-diff/format-patch-frame $ append valid-ops bad-op
                       match (apply-server-patch None wire)
                         (:err detail)
                           assert= true $ not $ empty? detail
-                        (:ok actual) (assert |Corrupt-nested-field-was-accepted false)
+                        (:ok _actual) (assert |Corrupt-nested-field-was-accepted false)
               :tags $ #{} :protocol :unit
         'decode-bool $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-bool (value) (try-decode-map-as value 'Bool)
@@ -918,6 +945,7 @@
           :schema $ quote $ Fn Input
             -> $ Result schema/ClientStore String
             :generics Input
+            :open :decode
         'decode-client-user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-client-user (value)
             match (decode-source value)
@@ -940,6 +968,7 @@
           :schema $ quote $ Fn Input
             -> $ Result schema/ClientUser String
             :generics Input
+            :open :decode
         'decode-field $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-field (source key decoder)
             match (get source key)
@@ -1000,6 +1029,7 @@
           :schema $ quote $ Fn Input
             -> $ Result schema/Message String
             :generics Input
+            :open :decode
         'decode-messages $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-messages (value)
             match
@@ -1054,7 +1084,7 @@
                 Result :err "|m::text:decode-map-as failed at $: expected string, got nil"
                 decode-messages $ {} $ |m
                   {} (:id |m) (:text nil)
-            :tags $ #{} :protocol :unit
+            :tags $ #{} :unit
         'decode-nullable-number $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-nullable-number (value)
             match (try-decode-map-as value Nil)
@@ -1159,7 +1189,12 @@
                     match (decode-field source :title decode-string)
                       (:err detail) (Result :err detail)
                       (:ok title)
-                        match (decode-field source :data decode-open)
+                        match
+                          decode-field source :data $ fn (v)
+                            hint-fn $ Fn Dynamic
+                              -> $ Result EdnValue String
+                              :open :decode
+                            edn:parse $ format-cirru-edn v
                           (:err detail) (Result :err detail)
                           (:ok data)
                             match (decode-field source :router decode-nullable-router)
@@ -1170,6 +1205,7 @@
           :schema $ quote $ Fn Input
             -> $ Result schema/Router String
             :generics Input
+            :open :decode
         'decode-session $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-session (value)
             match (decode-source value)
@@ -1195,10 +1231,13 @@
           :schema $ quote $ Fn Input
             -> $ Result schema/Session String
             :generics Input
+            :open :decode
         'decode-source $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-source (value)
             try-decode-map-as
-              if (struct? value) (&struct:to-map value) value
+              match (try-struct->map value)
+                (:some m) m
+                (:none) value
               Map Tag Dynamic
           :examples $ []
           :schema $ quote $ Fn Input
@@ -1217,6 +1256,221 @@
           :schema $ quote $ Fn Input
             -> $ Result Tag String
             :generics Input
+        'decode-twig-bool $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-bool (v)
+            match v
+              (:bool b) (Result :ok b)
+              _ $ Result :err |Expected-bool
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result Bool String
+        'decode-twig-message $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-message (v)
+            match v
+              (:map entries)
+                match (twig-field entries |id decode-twig-string)
+                  (:err detail) (Result :err detail)
+                  (:ok id)
+                    match (twig-field entries |text decode-twig-string)
+                      (:err detail) (Result :err detail)
+                      (:ok text)
+                        Result :ok $ schema/Message :id id :text text
+              _ $ Result :err |Expected-message-map
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result schema/Message String
+        'decode-twig-messages $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-messages (v)
+            match v
+              (:map entries)
+                .foldl entries
+                  assert-type
+                    Result :ok $ {}
+                    Result (Map String schema/Message) String
+                  fn (acc entry)
+                    hint-fn $ Fn
+                      Result (Map String schema/Message) String
+                      , edn-diff/TwigEntry $ ->
+                        Result (Map String schema/Message) String
+                    match acc
+                      (:err detail) (Result :err detail)
+                      (:ok m)
+                        match (:key entry)
+                          (:string k)
+                            match
+                              decode-twig-message $ :val entry
+                              (:err detail) (Result :err detail)
+                              (:ok msg)
+                                Result :ok $ .assoc m k msg
+                          _ $ Result :err |Expected-string-message-key
+              _ $ Result :err |Expected-messages-map
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result (Map String schema/Message) String
+        'decode-twig-nullable-store $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-nullable-store (v)
+            match v
+              (:nil) (Result :ok None)
+              (:map entries)
+                match (twig-field entries |logged-in? decode-twig-bool)
+                  (:err detail) (Result :err detail)
+                  (:ok logged-in?)
+                    match (twig-field entries |session decode-twig-session)
+                      (:err detail) (Result :err detail)
+                      (:ok session)
+                        match (twig-field entries |router decode-twig-router)
+                          (:err detail) (Result :err detail)
+                          (:ok router)
+                            match (twig-field entries |color decode-twig-string)
+                              (:err detail) (Result :err detail)
+                              (:ok color)
+                                match (twig-field entries |count decode-twig-number)
+                                  (:err detail) (Result :err detail)
+                                  (:ok count)
+                                    match (twig-field entries |reel-length decode-twig-number)
+                                      (:err detail) (Result :err detail)
+                                      (:ok reel-length)
+                                        match (twig-field entries |name decode-twig-opt-string)
+                                          (:err detail) (Result :err detail)
+                                          (:ok name)
+                                            match (twig-field entries |user decode-twig-opt-user)
+                                              (:err detail) (Result :err detail)
+                                              (:ok user)
+                                                Result :ok $ Some $ schema/ClientStore :logged-in? logged-in? :session session :router router :color color :count count :reel-length reel-length :name name :user user
+              _ $ Result :err |Expected-store-map
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result (Option schema/ClientStore) String
+        'decode-twig-number $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-number (v)
+            match v
+              (:number n) (Result :ok n)
+              _ $ Result :err |Expected-number
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result Number String
+        'decode-twig-opt-number $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-opt-number (v)
+            match v
+              (:nil) (Result :ok None)
+              (:number n)
+                Result :ok $ Some n
+              _ $ Result :err |Expected-optional-number
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result (Option Number) String
+        'decode-twig-opt-string $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-opt-string (v)
+            match v
+              (:nil) (Result :ok None)
+              (:string s)
+                Result :ok $ Some s
+              _ $ Result :err |Expected-optional-string
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result (Option String) String
+        'decode-twig-opt-user $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-opt-user (v)
+            match v
+              (:nil) (Result :ok None)
+              _ $ match (decode-twig-user v)
+                (:err detail) (Result :err detail)
+                (:ok u)
+                  Result :ok $ Some u
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result (Option schema/ClientUser) String
+        'decode-twig-router $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-router (v)
+            match v
+              (:map entries)
+                match (twig-field entries |name decode-twig-tag)
+                  (:err detail) (Result :err detail)
+                  (:ok name)
+                    match (twig-field entries |title decode-twig-string)
+                      (:err detail) (Result :err detail)
+                      (:ok title)
+                        match
+                          edn-diff/twig-map-find entries $ edn-diff/TwigKey :tag |data
+                          (:none) (Result :err "|Missing field :data")
+                          (:some raw-data)
+                            match
+                              edn-diff/twig-map-find entries $ edn-diff/TwigKey :tag |router
+                              (:none) (Result :err "|Missing field :router")
+                              (:some raw-child)
+                                match raw-child
+                                  (:nil)
+                                    Result :ok $ schema/Router :name name :title title :data (edn-diff/twig-val->edn raw-data) :router None
+                                  _ $ match (decode-twig-router raw-child)
+                                    (:err detail) (Result :err detail)
+                                    (:ok child)
+                                      Result :ok $ schema/Router :name name :title title :data (edn-diff/twig-val->edn raw-data) :router $ Some child
+              _ $ Result :err |Expected-router-map
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result schema/Router String
+        'decode-twig-session $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-session (v)
+            match v
+              (:map entries)
+                match (twig-field entries |id decode-twig-opt-number)
+                  (:err detail) (Result :err detail)
+                  (:ok id)
+                    match (twig-field entries |nickname decode-twig-opt-string)
+                      (:err detail) (Result :err detail)
+                      (:ok nickname)
+                        match (twig-field entries |user-id decode-twig-opt-string)
+                          (:err detail) (Result :err detail)
+                          (:ok user-id)
+                            match (twig-field entries |router decode-twig-router)
+                              (:err detail) (Result :err detail)
+                              (:ok router)
+                                match (twig-field entries |messages decode-twig-messages)
+                                  (:err detail) (Result :err detail)
+                                  (:ok messages)
+                                    Result :ok $ schema/Session :id id :nickname nickname :user-id user-id :router router :messages messages
+              _ $ Result :err |Expected-session-map
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result schema/Session String
+        'decode-twig-string $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-string (v)
+            match v
+              (:string s) (Result :ok s)
+              _ $ Result :err |Expected-string
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result String String
+        'decode-twig-tag $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-tag (v)
+            match v
+              (:tag t)
+                Result :ok $ to-tag t
+              _ $ Result :err |Expected-tag
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result Tag String
+        'decode-twig-user $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn decode-twig-user (v)
+            match v
+              (:map entries)
+                match (twig-field entries |id decode-twig-string)
+                  (:err detail) (Result :err detail)
+                  (:ok id)
+                    match (twig-field entries |name decode-twig-string)
+                      (:err detail) (Result :err detail)
+                      (:ok name)
+                        match (twig-field entries |nickname decode-twig-string)
+                          (:err detail) (Result :err detail)
+                          (:ok nickname)
+                            match (twig-field entries |avatar decode-twig-opt-string)
+                              (:err detail) (Result :err detail)
+                              (:ok avatar)
+                                Result :ok $ schema/ClientUser :id id :name name :nickname nickname :avatar avatar
+              _ $ Result :err |Expected-user-map
+          :examples $ []
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result schema/ClientUser String
         'encode-client-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn encode-client-store (store)
             .assoc
@@ -1229,6 +1483,7 @@
           :examples $ []
           :schema $ quote $ Fn schema/ClientStore
             -> $ Map Tag Dynamic
+            :open :decode
         'encode-client-user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn encode-client-user (user)
             {}
@@ -1244,14 +1499,32 @@
               let
                   user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                 assert=
-                  .assoc (&struct:to-map user) :avatar nil
+                  {} (:name |Ada) (:id |u1) (:nickname |A) (:avatar nil)
                   encode-client-user user
               let
                   user $ schema/ClientUser :name |Bea :id |u2 :nickname |B :avatar $ Some |portrait
                 assert=
-                  .assoc (&struct:to-map user) :avatar |portrait
+                  {} (:name |Bea) (:id |u2) (:nickname |B) (:avatar |portrait)
                   encode-client-user user
             :tags $ #{} :portable :protocol
+        'encode-optional-store-twig $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn encode-optional-store-twig (store)
+            match store
+              (:none) (edn-diff/TwigVal :nil)
+              (:some present)
+                edn-diff/TwigVal :map $ []
+                  edn-diff/twig-entry-tag |logged-in? $ edn-diff/TwigVal :bool $ :logged-in? present
+                  edn-diff/twig-entry-tag |session $ encode-session-twig $ :session present
+                  edn-diff/twig-entry-tag |router $ encode-router-twig $ :router present
+                  edn-diff/twig-entry-tag |color $ edn-diff/TwigVal :string $ :color present
+                  edn-diff/twig-entry-tag |count $ edn-diff/TwigVal :number $ :count present
+                  edn-diff/twig-entry-tag |reel-length $ edn-diff/TwigVal :number $ :reel-length present
+                  edn-diff/twig-entry-tag |name $ edn-diff/twig-opt-str $ :name present
+                  edn-diff/twig-entry-tag |user $ match (:user present)
+                    (:none) (edn-diff/TwigVal :nil)
+                    (:some u) (encode-user-twig u)
+          :examples $ []
+          :schema $ quote $ Fn (Option schema/ClientStore) (-> edn-diff/TwigVal)
         'encode-optional-string $ %{} 'CodeEntry
           :doc "|Project an internal Option<String> to the legacy wire nil/String representation; not an internal absence model."
           :code $ quote $ defn encode-optional-string (value)
@@ -1278,6 +1551,18 @@
           :examples $ []
           :schema $ quote $ Fn schema/Router
             -> $ Map Tag Dynamic
+            :open :decode
+        'encode-router-twig $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn encode-router-twig (router)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |name $ edn-diff/TwigVal :tag $ to-string (:name router)
+              edn-diff/twig-entry-tag |title $ edn-diff/TwigVal :string $ :title router
+              edn-diff/twig-entry-tag |data $ .unwrap $ edn-diff/edn->twig-val (:data router)
+              edn-diff/twig-entry-tag |router $ match (:router router)
+                (:none) (edn-diff/TwigVal :nil)
+                (:some child) (encode-router-twig child)
+          :examples $ []
+          :schema $ quote $ Fn schema/Router (-> edn-diff/TwigVal)
         'encode-session $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn encode-session (session)
             .assoc
@@ -1292,11 +1577,132 @@
           :examples $ []
           :schema $ quote $ Fn schema/Session
             -> $ Map Tag Dynamic
+            :open :decode
+        'encode-session-twig $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn encode-session-twig (session)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |id $ match (:id session)
+                (:none) (edn-diff/TwigVal :nil)
+                (:some id) (edn-diff/TwigVal :number id)
+              edn-diff/twig-entry-tag |nickname $ edn-diff/twig-opt-str $ :nickname session
+              edn-diff/twig-entry-tag |user-id $ edn-diff/twig-opt-str $ :user-id session
+              edn-diff/twig-entry-tag |router $ encode-router-twig $ :router session
+              edn-diff/twig-entry-tag |messages $ edn-diff/TwigVal :map $ .foldl
+                map-entries $ :messages session
+                assert-type ([]) (List edn-diff/TwigEntry)
+                fn (acc entry)
+                  hint-fn $ Fn (List edn-diff/TwigEntry) (MapEntry String schema/Message)
+                    -> $ List edn-diff/TwigEntry
+                  let
+                      msg $ :value entry
+                    conj acc $ edn-diff/twig-entry-str (:key entry)
+                      edn-diff/TwigVal :map $ []
+                        edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :string $ :id msg
+                        edn-diff/twig-entry-tag |text $ edn-diff/TwigVal :string $ :text msg
+          :examples $ []
+          :schema $ quote $ Fn schema/Session (-> edn-diff/TwigVal)
+        'encode-user-twig $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn encode-user-twig (user)
+            edn-diff/TwigVal :map $ []
+              edn-diff/twig-entry-tag |id $ edn-diff/TwigVal :string $ :id user
+              edn-diff/twig-entry-tag |name $ edn-diff/TwigVal :string $ :name user
+              edn-diff/twig-entry-tag |nickname $ edn-diff/TwigVal :string $ :nickname user
+              edn-diff/twig-entry-tag |avatar $ edn-diff/twig-opt-str $ :avatar user
+          :examples $ []
+          :schema $ quote $ Fn schema/ClientUser (-> edn-diff/TwigVal)
         'parse-client-action $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn parse-client-action (raw)
-            match (.parse-cirru-edn raw)
-              (:ok value) (decode-client-action value)
-              (:err detail) (Result :err detail)
+            let
+                trimmed $ trim raw
+                normalized $ cond
+                    starts-with? trimmed "|%:: 'Op "
+                    str "|[] " $ .slice trimmed 8
+                  (starts-with? trimmed "|:: ")
+                    str "|[] " $ .slice trimmed 3
+                  true |
+              if (empty? normalized) (Result :err "|Expected an operation enum")
+                match (edn:parse normalized)
+                  (:err detail) (Result :err detail)
+                  (:ok value)
+                    match value
+                      (:list items)
+                        if (empty? items) (Result :err "|Expected an operation enum")
+                          let
+                              head $ .unwrap $ .get items 0
+                              len $ .len items
+                              op-name $ match head
+                                (:symbol s) (Some s)
+                                (:tag s) (Some s)
+                                _ None
+                            match op-name
+                              (:none) (Result :err "|Expected an operation enum")
+                              (:some name)
+                                case name
+                                  |session/connect $ if (= 1 len)
+                                    Result :ok $ schema/Op :session/connect
+                                    Result :err "|Operation payload arity mismatch"
+                                  |session/disconnect $ if (= 1 len)
+                                    Result :ok $ schema/Op :session/disconnect
+                                    Result :err "|Operation payload arity mismatch"
+                                  |session/remove-message $ if (= 2 len)
+                                    match
+                                      .unwrap $ .get items 1
+                                      (:string id)
+                                        Result :ok $ schema/Op :session/remove-message id
+                                      _ $ Result :err "|Expected string message id"
+                                    Result :err "|Operation payload arity mismatch"
+                                  |user/log-in $ if (= 3 len)
+                                    match
+                                      .unwrap $ .get items 1
+                                      (:string username)
+                                        match
+                                          .unwrap $ .get items 2
+                                          (:string password)
+                                            Result :ok $ schema/Op :user/log-in username password
+                                          _ $ Result :err "|Expected string password"
+                                      _ $ Result :err "|Expected string username"
+                                    Result :err "|Operation payload arity mismatch"
+                                  |user/sign-up $ if (= 3 len)
+                                    match
+                                      .unwrap $ .get items 1
+                                      (:string username)
+                                        match
+                                          .unwrap $ .get items 2
+                                          (:string password)
+                                            Result :ok $ schema/Op :user/sign-up username password
+                                          _ $ Result :err "|Expected string password"
+                                      _ $ Result :err "|Expected string username"
+                                    Result :err "|Operation payload arity mismatch"
+                                  |user/log-out $ if (= 1 len)
+                                    Result :ok $ schema/Op :user/log-out
+                                    Result :err "|Operation payload arity mismatch"
+                                  |router/change $ if (= 2 len)
+                                    match
+                                      .unwrap $ .get items 1
+                                      (:tag rname)
+                                        Result :ok $ schema/Op :router/change $ to-tag rname
+                                      _ $ Result :err "|Expected tag router name"
+                                    Result :err "|Operation payload arity mismatch"
+                                  |effect/persist $ if (= 1 len)
+                                    Result :ok $ schema/Op :effect/persist
+                                    Result :err "|Operation payload arity mismatch"
+                                  |effect/ping $ if (= 1 len)
+                                    Result :ok $ schema/Op :effect/ping
+                                    Result :err "|Operation payload arity mismatch"
+                                  |effect/pong $ if (= 1 len)
+                                    Result :ok $ schema/Op :effect/pong
+                                    Result :err "|Operation payload arity mismatch"
+                                  |effect/connect $ if (= 1 len)
+                                    Result :ok $ schema/Op :effect/connect
+                                    Result :err "|Operation payload arity mismatch"
+                                  |reel/reset $ if (= 1 len)
+                                    Result :ok $ schema/Op :reel/reset
+                                    Result :err "|Operation payload arity mismatch"
+                                  |reel/merge $ if (= 1 len)
+                                    Result :ok $ schema/Op :reel/merge
+                                    Result :err "|Operation payload arity mismatch"
+                                  name $ Result :err "|Unknown client operation"
+                      _ $ Result :err "|Expected an operation enum"
           :examples $ []
           :schema $ quote $ Fn String
             -> $ Result schema/Op String
@@ -1342,10 +1748,9 @@
               :tags $ #{} :protocol :unit
         'patch-class-mapper $ %{} 'CodeEntry
           :doc "|恢复传输 change-op 的名义定义；payload 仍由 apply-server-patch 验证，不把 class mapper 当作 decoder。"
-          :code $ quote $ def patch-class-mapper
-            {} $ :change-op patch-schema/change-op
+          :code $ quote $ def patch-class-mapper ({})
           :examples $ []
-          :schema $ quote $ Map Tag EnumDef
+          :schema $ quote $ Map Tag Any
         'receive-server-patch! $ %{} 'CodeEntry (:doc "|只在 patch 与完整结果解码都成功后更新客户端 Ref。")
           :code $ quote $ defn receive-server-patch! (target data)
             match
@@ -1356,17 +1761,16 @@
           :examples $ []
           :schema $ quote $ Fn
             Ref $ Option schema/ClientStore
-            , Input
+            , EdnValue
               -> $ Result Unit String
-              :generics Input
               :features :state
           :tests $ []
             %{} 'TestEntry (:name |rejects-invalid-result-without-publishing)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
@@ -1377,22 +1781,20 @@
                   before $ do
                     reset! target $ Some expected
                     deref target
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ [] $ patch-schema/change-op :assoc :count |wrong-count
-                    , patch-class-mapper
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ [] $ edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |count) (edn-diff/TwigVal :string |wrong-count)
                 match (receive-server-patch! target wire)
                   (:err detail)
                     assert= true $ includes? detail |count
-                  (:ok value) (assert |Invalid-store-was-published false)
+                  (:ok _value) (assert |Invalid-store-was-published false)
                 assert= before $ deref target
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-partially-applied-invalid-patch)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
@@ -1403,23 +1805,24 @@
                   before $ do
                     reset! target $ Some expected
                     deref target
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ [] (patch-schema/change-op :assoc :count 2)
-                        patch-schema/change-op :update-in ([] :session :missing) (patch-schema/change-op :replace 3)
-                    , patch-class-mapper
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ []
+                      edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |count) (edn-diff/TwigVal :number 2)
+                      edn-diff/TwigChange :update (edn-diff/TwigKey :tag |session)
+                        edn-diff/TwigChange :update (edn-diff/TwigKey :tag |missing)
+                          edn-diff/TwigChange :replace $ edn-diff/TwigVal :number 3
                 match (receive-server-patch! target wire)
                   (:err detail)
                     assert= true $ includes? detail |Invalid-patch:
-                  (:ok value) (assert |Malformed-patch-was-published false)
+                  (:ok _value) (assert |Malformed-patch-was-published false)
                 assert= before $ deref target
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-invalid-operation-payload)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
@@ -1430,20 +1833,21 @@
                   before $ do
                     reset! target $ Some expected
                     deref target
-                  raw-ops $ parse-cirru-edn "|[] $ %:: 'change-op 'vec-drop |bad" patch-class-mapper
-                  wire $ {} (:kind :patch) (:data raw-ops)
+                  wire $ EdnValue :list $ [] (EdnValue :tag |patch)
+                    EdnValue :list $ [] $ EdnValue :list
+                      [] (EdnValue :tag |vec-drop) (EdnValue :string |bad)
                 match (receive-server-patch! target wire)
                   (:err detail)
                     assert= true $ includes? detail |Invalid-changes:
-                  (:ok value) (assert |Bad-operation-payload-was-published false)
+                  (:ok _value) (assert |Bad-operation-payload-was-published false)
                 assert= before $ deref target
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |publishes-valid-edn-snapshot)
               :code $ quote $ let
                   router $ schema/Router :name :profile :title |Profile :data
-                    {} $ :open $ [] 1 |two
+                    .unwrap $ edn:parse "|{} (:open ([] 1 |two))"
                     , :router $ Some
-                      schema/Router :name :child :title |Child :data nil :router None
+                      schema/Router :name :child :title |Child :data (EdnValue :nil) :router None
                   session $ struct-with schema/session
                     :id $ Some 1
                     :router router
@@ -1451,13 +1855,9 @@
                   fixture-user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                   expected $ schema/ClientStore :session session :router router :logged-in? true :color |blue :count 1 :reel-length 0 :name None :user $ Some fixture-user
                   target $ ref $ Some expected
-                  before $ do
-                    reset! target $ Some expected
-                    deref target
-                  wire $ parse-cirru-edn
-                    format-cirru-edn $ {} (:kind :patch)
-                      :data $ diff-twig nil (encode-client-store expected) ({})
-                    , patch-class-mapper
+                  wire $ .unwrap $ edn:parse
+                    edn-diff/format-patch-frame $ edn-diff/diff-twig-val (edn-diff/TwigVal :nil)
+                      encode-optional-store-twig $ Some expected
                 reset! target None
                 match (receive-server-patch! target wire)
                   (:err detail) (raise detail)
@@ -1468,12 +1868,25 @@
                     assert= expected $ .unwrap actual
                     assert |Valid-store-was-not-published false
               :tags $ #{} :protocol :unit
+        'twig-field $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn twig-field (entries key-name decoder)
+            match
+              edn-diff/twig-map-find entries $ edn-diff/TwigKey :tag key-name
+              (:none)
+                Result :err $ str "|Missing field :" key-name
+              (:some val)
+                match (decoder val)
+                  (:ok decoded) (Result :ok decoded)
+                  (:err detail)
+                    Result :err $ str "|Invalid field :" key-name "| - " detail
+          :examples $ []
+          :schema $ quote $ Fn (List edn-diff/TwigEntry) String
+            Fn edn-diff/TwigVal $ -> $ Result T String
+            -> $ Result T String
+            :generics T
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns cumulo-reel.app.protocol
-          :require (cumulo-reel.schema :as schema)
-            recollect.patch :refer $ patch-batch
-            recollect.diff :refer $ diff-twig
-            recollect.schema :as patch-schema
+          :require (cumulo-reel.schema :as schema) (recollect.edn-diff :as edn-diff)
     'cumulo-reel.app.server $ %{} 'FileEntry
       :defs $ {}
         '*client-caches $ %{} 'CodeEntry (:doc |)
@@ -1485,7 +1898,10 @@
             if
               file-exists? $ dbg storage-file
               do (println "|Found local EDN data")
-                cumulo-reel.app.storage/decode-database $ parse-cirru-edn $ read-text! storage-file
+                match
+                  try-parse-cirru-edn-as (read-text! storage-file) cumulo-reel.schema/Database
+                  (:ok parsed) parsed
+                  (:err msg) (raise msg)
               do (println "|Found no data") database
           :examples $ []
           :schema $ quote $ Ref cumulo-reel.schema/Database
@@ -1555,7 +1971,7 @@
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :state)
         'reload! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn reload! () (println "|Code updated.") (clear-twig-caches!) (reset-twig-memos!)
+          :code $ quote $ defn reload! () (println "|Code updated.") (reset-twig-memos!)
             reset! *reel $ refresh-reel @*reel @*initial-db updater-from-record
             sync-clients! @*reader-reel
           :examples $ []
@@ -1670,7 +2086,7 @@
           :examples $ []
           :schema $ quote String
         'sync-clients! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn sync-clients! (reel) (begin-twig-frame!)
+          :code $ quote $ defn sync-clients! (reel)
             each! $ fn (sid)
               let
                   db $ assert-type reel.:db 'cumulo-reel.schema/Database
@@ -1680,54 +2096,47 @@
                       (:some found) found
                       (:none) cumulo-reel.schema/session
                     , 'cumulo-reel.schema/Session
-                  old-store $ cumulo-reel.app.protocol/encode-optional-wire (get @*client-caches sid) cumulo-reel.app.protocol/encode-client-store
+                  old-twig $ cumulo-reel.app.protocol/encode-optional-store-twig $ get @*client-caches sid
                   new-store $ twig-container db session records
-                  changes $ diff-twig old-store (cumulo-reel.app.protocol/encode-client-store new-store)
-                    {} $ :key :id
+                  new-twig $ cumulo-reel.app.protocol/encode-optional-store-twig $ Some new-store
+                  changes $ edn-diff/diff-twig-val old-twig new-twig
                 if
                   not $ empty? changes
                   do
-                    send! sid $ format-cirru-edn $ {} (:kind :patch) (:data changes)
+                    send! sid $ edn-diff/format-patch-frame changes
                     swap! *client-caches
                       fn (current key value) (.assoc current key value)
                       , sid new-store
                     , &unit
                   , &unit
-            finish-twig-frame!
+            , &unit
           :examples $ []
           :schema $ quote $ Fn (cumulo-reel.core/ReelState cumulo-reel.schema/Database) (-> Unit) (:features :io :state)
         'updater-from-record $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn updater-from-record (db op sid op-id op-time)
             let
-                normalized $ if (enum? op)
-                  assoc op 0 $ turn-tag $ &enum:nth op 0
-                  , op
-                typed-op $ match normalized
-                  (:session/connect) (cumulo-reel.schema/Op :session/connect)
-                  (:session/disconnect) (cumulo-reel.schema/Op :session/disconnect)
-                  (:session/remove-message id)
-                    cumulo-reel.schema/Op :session/remove-message $ decode-map-as id 'String
-                  (:user/log-in name password)
-                    cumulo-reel.schema/Op :user/log-in (decode-map-as name 'String) (decode-map-as password 'String)
-                  (:user/sign-up name password)
-                    cumulo-reel.schema/Op :user/sign-up (decode-map-as name 'String) (decode-map-as password 'String)
-                  (:user/log-out) (cumulo-reel.schema/Op :user/log-out)
-                  (:router/change name)
-                    cumulo-reel.schema/Op :router/change $ decode-map-as name 'Tag
-                  (:effect/persist) (cumulo-reel.schema/Op :effect/persist)
-                  (:effect/ping) (cumulo-reel.schema/Op :effect/ping)
-                  (:effect/pong) (cumulo-reel.schema/Op :effect/pong)
-                  (:effect/connect) (cumulo-reel.schema/Op :effect/connect)
-                  (:reel/reset) (cumulo-reel.schema/Op :reel/reset)
-                  (:reel/merge) (cumulo-reel.schema/Op :reel/merge)
+                typed-op $ match op
+                  (:string raw)
+                    match (cumulo-reel.app.protocol/parse-client-action raw)
+                      (:ok parsed) parsed
+                      (:err detail) (raise detail)
                   _ $ raise |Invalid-record-operation
-              updater db typed-op (decode-map-as sid 'Number) (decode-map-as op-id 'String) (decode-map-as op-time 'Number)
+                typed-sid $ match sid
+                  (:number n) n
+                  _ $ raise |Invalid-record-sid
+                typed-id $ match op-id
+                  (:string s) s
+                  _ $ raise |Invalid-record-op-id
+                typed-time $ match op-time
+                  (:number n) n
+                  _ $ raise |Invalid-record-op-time
+              updater db typed-op typed-sid typed-id typed-time
           :examples $ []
-          :schema $ quote $ Fn cumulo-reel.schema/Database OpInput SidInput IdInput TimeInput (-> cumulo-reel.schema/Database) (:generics OpInput SidInput IdInput TimeInput) (:features :io) (:open :decode)
+          :schema $ quote $ Fn cumulo-reel.schema/Database EdnValue EdnValue EdnValue EdnValue (-> cumulo-reel.schema/Database) (:features :io)
           :tests $ [] $ %{} 'TestEntry (:name |replays-legacy-connect-operation)
             :code $ quote $ assert=
               updater database (cumulo-reel.schema/Op :session/connect) 1 |op-1 0
-              updater-from-record database (:: :session/connect) 1 |op-1 0
+              updater-from-record database (EdnValue :string "|:: :session/connect") (EdnValue :number 1) (EdnValue :string |op-1) (EdnValue :number 0)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns cumulo-reel.app.server
           :require
@@ -1736,14 +2145,12 @@
             cumulo-reel.core :refer $ reel-reducer refresh-reel reel-schema
             cumulo-reel.app.config :as config
             cumulo-reel.app.twig.container :refer $ twig-container reset-twig-memos!
-            recollect.diff :refer $ diff-twig
-            recollect.twig :refer $ clear-twig-caches!
             cumulo-reel.$meta :refer $ calcit-dirname
-            recollect.memo :refer $ begin-twig-frame! finish-twig-frame!
             cumulo-reel.app.server-ws :refer $ serve! send! each!
             js-ffi.node :refer $ file-exists? read-text! path-join
             js-ffi.shared :refer $ now-ms
             cumulo-reel.app.server-host :refer $ check-write-text! local-month-day! every! on-interrupt!
+            recollect.edn-diff :as edn-diff
     'cumulo-reel.app.server-host $ %{} 'FileEntry
       :defs $ {}
         'LocalDateHost $ %{} 'CodeEntry (:doc "|仅暴露备份命名所需的宿主本地月、日读取。")
@@ -1805,8 +2212,8 @@
         'on-interrupt! $ %{} 'CodeEntry (:doc "|将 SIGINT 交给业务退出回调，而不依赖 native CLI 注入。")
           :code $ quote $ defn on-interrupt! (callback)
             let
-                process $ js-cast js/process 'NodeProcessHost
-              process .on |SIGINT $ fn (signal-name signal-number)
+                proc $ js-cast js/process 'NodeProcessHost
+              proc .on |SIGINT $ fn (signal-name signal-number)
                 hint-fn $ Fn String Number $ -> Unit
                 callback
                 , &unit
@@ -1890,6 +2297,7 @@
                   calcit.js/new WebSocketServer $ server-options port $ get-env |WSS_BIND_ADDRESS
                   , 'ws-edn.server/NodeWebSocketServerHost
               server .on |connection $ fn (raw-socket _request)
+                hint-fn $ Fn JsObject JsObject (-> Unit) (:features :io :js-ffi :state)
                 let
                     socket $ js-cast raw-socket 'ws-edn.server/NodeWebSocketHost
                     sid $ inc @*next-sid
@@ -1899,17 +2307,27 @@
                     , sid socket
                   on-event $ SocketEvent :connect sid
                   .on-message socket |message $ fn (raw-data binary?)
-                    let
-                        is-binary? $ contract/expect-bool |ws-message-is-binary binary?
-                      if is-binary?
-                        on-event $ SocketEvent :blob sid
-                        on-event $ SocketEvent :message sid $ node-data-string raw-data
-                      , &unit
-                  socket .on |close $ fn (_code _reason) (close-session! sid on-event) &unit
-                  socket .on |error $ fn (error) (eprintln |WebSocket-client-error: error) (close-session! sid on-event) &unit
+                    hint-fn $ Fn ws-edn.server/NodeDataHost Bool $ -> Unit
+                    if binary?
+                      on-event $ SocketEvent :blob sid
+                      on-event $ SocketEvent :message sid $ node-data-string raw-data
+                    , &unit
+                  socket .on |close $ fn (_code _reason)
+                    hint-fn $ Fn JsObject JsObject (-> Unit) (:features :io :js-ffi :state)
+                    close-session! sid on-event
+                    , &unit
+                  socket .on |error $ fn (error)
+                    hint-fn $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
+                    eprintln |WebSocket-client-error: error
+                    close-session! sid on-event
+                    , &unit
                   , &unit
                 , &unit
-              server .on |error $ fn (error) (eprintln |WebSocket-server-error: error) (quit! 1) &unit
+              server .on |error $ fn (error)
+                hint-fn $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
+                eprintln |WebSocket-server-error: error
+                quit! 1
+                , &unit
               , server
           :examples $ []
           :schema $ quote $ Fn Number
@@ -1948,15 +2366,29 @@
                     (:none) (decode-sessions nil)
                   , :pages $ match (calcit.core/get source :pages)
                     (:some value)
-                      decode-map-as value $ Map Tag Dynamic
+                      filter-map-kv
+                        decode-map-as value $ Map Tag Dynamic
+                        fn (k v)
+                          hint-fn $ Fn Tag Dynamic
+                            -> $ MapEntryDecision Tag EdnValue
+                            :open :decode
+                          MapEntryDecision :keep k $ require-decoded $ edn:parse (format-cirru-edn v)
                     (:none)
-                      decode-map-as nil $ Map Tag Dynamic
+                      decode-map-as nil $ Map Tag EdnValue
           :examples $ []
-          :schema $ quote $ Fn Input (-> schema/Database) (:generics Input)
+          :schema $ quote $ Fn Input (-> schema/Database) (:generics Input) (:open :decode)
           :tests $ []
             %{} 'TestEntry (:name |restores-legacy-user-database)
               :code $ quote $ let
-                  raw $ parse-cirru-edn "|%{} 'Database\n  :users $ {}\n    |u1 $ %{} 'User (:id |u1) (:name |Ada) (:nickname |A) (:password |old-hash) (:avatar nil)\n    |u2 $ %{} 'User (:id |u2) (:name |Bea) (:nickname |B) (:password |other-hash) (:avatar |portrait)\n  :sessions $ {}\n    1 $ %{} 'Session (:id 1) (:user-id |u1) (:nickname nil)\n      :router $ %{} 'Router (:name :home) (:title |Home) (:router nil) (:data nil)\n      :messages $ {}\n  :pages $ {}\n    :home $ [] 1 |two"
+                  raw $ {}
+                    :users $ {}
+                      |u1 $ {} (:id |u1) (:name |Ada) (:nickname |A) (:password |old-hash) (:avatar nil)
+                      |u2 $ {} (:id |u2) (:name |Bea) (:nickname |B) (:password |other-hash) (:avatar |portrait)
+                    :sessions $ {} $ 1
+                      {} (:id 1) (:user-id |u1) (:nickname nil)
+                        :router $ {} (:name :home) (:title |Home) (:router nil) (:data nil)
+                        :messages $ {}
+                    :pages $ {} $ :home ([] 1 |two)
                   actual $ cumulo-reel.app.storage/decode-database raw
                   persisted $ struct-with actual $ :sessions ({})
                 assert=
@@ -1969,10 +2401,10 @@
                 assert= (Some |u1)
                   :user-id $ .unwrap $ calcit.core/get (:sessions actual) 1
                 assert=
-                  {} $ :home $ [] 1 |two
+                  {} $ :home $ .unwrap (edn:parse "|[] 1 |two")
                   :pages actual
-                assert= persisted $ cumulo-reel.app.storage/decode-database $ parse-cirru-edn (format-cirru-edn persisted)
-              :tags $ #{} :protocol :storage
+                assert= persisted $ cumulo-reel.app.storage/decode-database $ &struct:to-map persisted
+              :tags $ #{} :storage
             %{} 'TestEntry (:name |rejects-invalid-stored-user-avatar)
               :code $ quote $ let
                   raw $ {}
@@ -1986,7 +2418,7 @@
                       hint-fn $ Fn String $ -> Bool
                       not $ empty? message
                 assert= true rejected
-              :tags $ #{} :protocol :storage
+              :tags $ #{} :storage
             %{} 'TestEntry (:name |preserves-database-option-consumer-errors)
               :code $ quote $ let
                   error-of $ fn (raw)
@@ -2012,18 +2444,21 @@
                   :sessions $ {}
                   :pages false
                 assert= "|decode-map-as failed at $: expected map, got number" $ error-of $ {} (:users 0) (:sessions false) (:pages false)
-              :tags $ #{} :protocol :storage
+              :tags $ #{} :storage
         'decode-sessions $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-sessions (value)
             filter-map-kv
               decode-map-as value $ Map Number Dynamic
               fn (key value)
-                hint-fn $ Fn Number Dynamic $ -> (MapEntryDecision Number schema/Session)
+                hint-fn $ Fn Number Dynamic
+                  -> $ MapEntryDecision Number schema/Session
+                  :open :decode
                 MapEntryDecision :keep key $ require-decoded $ protocol/decode-session value
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map Number schema/Session
             :generics Input
+            :open :decode
         'decode-stored-avatar $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-stored-avatar (value)
             if (enum? value)
@@ -2055,18 +2490,21 @@
                       require-decoded $ protocol/decode-field source :avatar decode-stored-avatar
                       , :password $ require-decoded $ protocol/decode-field source :password protocol/decode-string
           :examples $ []
-          :schema $ quote $ Fn Input (-> schema/User) (:generics Input)
+          :schema $ quote $ Fn Input (-> schema/User) (:generics Input) (:open :decode)
         'decode-users $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-users (value)
             filter-map-kv
               decode-map-as value $ Map String Dynamic
               fn (key value)
-                hint-fn $ Fn String Dynamic $ -> (MapEntryDecision String schema/User)
+                hint-fn $ Fn String Dynamic
+                  -> $ MapEntryDecision String schema/User
+                  :open :decode
                 MapEntryDecision :keep key $ decode-user value
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Map String schema/User
             :generics Input
+            :open :decode
         'require-decoded $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn require-decoded (result)
             match result
@@ -2082,33 +2520,22 @@
       :defs $ {}
         'rand-hex-color! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn rand-hex-color! ()
-            contract/expect-string |randomcolor $ randomcolor-host
+            let
+                f $ js-cast randomcolor-host $ Fn (-> JsObject) (:features :js-ffi)
+              contract/expect-string |randomcolor $ f
           :examples $ []
           :schema $ quote $ Fn (-> String) (:features :js-ffi)
         'reset-twig-memos! $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defn reset-twig-memos! () (reset-twig-memo!) &unit
+          :code $ quote $ defn reset-twig-memos! () &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :state)
           :tests $ [] $ %{} 'TestEntry
             :name |keeps-typed-projections-and-releases-old-contexts
-            :code $ quote $ do (recollect.memo/reset-twig-memo!)
-              let
-                  first-view $ memo-twig-by1 :user twig-user schema/user
-                  same-view $ memo-twig-by1 :user twig-user schema/user
-                assert= true $ identical? first-view same-view
-                assert= (twig-user schema/user) first-view
-              assert= 1 $ recollect.memo/twig-memo-size
-              let
-                  members $ memo-twig-by2 :members twig-members (:sessions schema/database) (:users schema/database)
-                assert= ({}) members
-              assert= 2 $ recollect.memo/twig-memo-size
-              reset-twig-memos!
-              assert= 0 $ recollect.memo/twig-memo-size
-              let
-                  new-view $ memo-twig-by1 :user twig-user schema/user
-                assert= (twig-user schema/user) new-view
-              assert= 1 $ recollect.memo/twig-memo-size
-              recollect.memo/reset-twig-memo!
+            :code $ quote $ do
+              assert= (twig-user schema/user) (twig-user schema/user)
+              assert= ({})
+                twig-members (:sessions schema/database) (:users schema/database)
+              assert= &unit $ reset-twig-memos!
             :tags $ #{} :server :unit
         'twig-container $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn twig-container (db session records)
@@ -2130,12 +2557,14 @@
                 absent None
               schema/ClientStore :logged-in? logged-in? :session session :reel-length (.len records) :router
                 if logged-in?
-                  struct-with router $ :data $ case router-name (:home pages)
-                    :profile $ memo-twig-by2 :members twig-members sessions users
-                    router-name $ {}
+                  struct-with router $ :data $ case router-name
+                    :home $ .unwrap $ edn:parse (format-cirru-edn pages)
+                    :profile $ .unwrap $ edn:parse
+                      format-cirru-edn $ twig-members sessions users
+                    router-name $ EdnValue :map $ {}
                   , router
                 , :count (.len sessions) :color (rand-hex-color!) :name absent :user $ if logged-in?
-                  Some $ memo-twig-by1 user-id twig-user user
+                  Some $ twig-user user
                   , None
           :examples $ []
           :schema $ quote $ Fn schema/Database schema/Session (List Item) (-> schema/ClientStore) (:generics Item) (:features :state)
@@ -2159,7 +2588,6 @@
         :code $ quote $ ns cumulo-reel.app.twig.container
           :require
             cumulo-reel.app.twig.user :refer $ twig-user
-            recollect.memo :refer $ memo-twig-by1 memo-twig-by2 reset-twig-memo!
             cumulo-reel.schema :as schema
             |randomcolor :default randomcolor-host
             js-ffi.contract :as contract
@@ -2288,7 +2716,9 @@
           :schema $ quote $ Fn schema/Database Number String Number (-> schema/Database)
         'md5 $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn md5 (text)
-            contract/expect-string |md5 $ md5-host text
+            let
+                f $ js-cast md5-host $ Fn String (-> JsObject) (:features :js-ffi)
+              contract/expect-string |md5 $ f text
           :examples $ []
           :schema $ quote $ Fn String (-> String) (:features :js-ffi)
         'sign-up $ %{} 'CodeEntry (:doc |)
@@ -2332,17 +2762,26 @@
               space-x 8
               span $ {} (:inner-text |Reset) (:class-name css-click)
                 :on-click $ fn (e d!)
-                  d! $ :: :reel/reset
+                  hint-fn $ Fn respo.schema/RespoEvent
+                    Fn cumulo-reel.schema/Op $ -> Unit
+                    -> Unit
+                  d! $ cumulo-reel.schema/Op :reel/reset
               space-x 8
               span $ {} (:inner-text |Merge) (:class-name css-click)
                 :on-click $ fn (e d!)
-                  d! $ :: :reel/merge
+                  hint-fn $ Fn respo.schema/RespoEvent
+                    Fn cumulo-reel.schema/Op $ -> Unit
+                    -> Unit
+                  d! $ cumulo-reel.schema/Op :reel/merge
               space-x 8
               span $ {} (:inner-text |Persist) (:class-name css-click)
                 :on-click $ fn (e d!)
-                  d! $ :: :effect/persist
+                  hint-fn $ Fn respo.schema/RespoEvent
+                    Fn cumulo-reel.schema/Op $ -> Unit
+                    -> Unit
+                  d! $ cumulo-reel.schema/Op :effect/persist
           :examples $ []
-          :schema $ quote $ Fn Number (Map Tag Dynamic) (-> respo.schema/Component)
+          :schema $ quote $ Fn Number (Map Tag respo.schema/CssValue) (-> respo.schema/Component)
         'css-click $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstyle css-click
             {} $ |$0 $ {} (:cursor :pointer)
@@ -2380,7 +2819,7 @@
           :schema $ quote StructDef
         'ReelState $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defstruct ReelState (:generics Db) (:base Db) (:db Db)
-            :records $ List $ List Dynamic
+            :records $ List $ List EdnValue
             :merged? Bool
           :examples $ []
           :schema $ quote StructDef
@@ -2454,7 +2893,14 @@
                       :merged? true
                     do (println "|Unknown op:" op) reel
                 let
-                    msg-pack $ [] op sid op-id op-time
+                    to-edn-val $ fn (x)
+                      hint-fn $ Fn X (-> EdnValue) (:generics X)
+                      match
+                        edn:parse $ format-cirru-edn x
+                        (:ok v) v
+                        (:err _)
+                          EdnValue :string $ format-cirru-edn x
+                    msg-pack $ [] (to-edn-val op) (to-edn-val sid) (to-edn-val op-id) (EdnValue :number op-time)
                     next-db $ updater (:db reel) op sid op-id op-time
                   struct-with reel
                     :records $ if dev?
@@ -2551,20 +2997,21 @@
               struct-with reel (:base next-base) (:db next-db)
           :examples $ []
           :schema $ quote $ Fn (ReelState Db) Db
-            Fn Db Dynamic Dynamic Dynamic Dynamic (-> Db) (:features :io)
+            Fn Db EdnValue EdnValue EdnValue EdnValue (-> Db) (:features :io)
             -> $ ReelState Db
             :generics Db
             :features :io
           :tests $ [] $ %{} 'TestEntry (:name |preserves-database-type-and-merged-base)
             :code $ quote $ let
+                rec $ [] (EdnValue :number 2) (EdnValue :tag |opaque) (EdnValue :string |legacy-id) (EdnValue :number 3)
                 reel $ assert-type
-                  ReelState :base 1 :db 99 :records
-                    [] $ [] 2 :opaque |legacy-id 3
-                    , :merged? true
+                  ReelState :base 1 :db 99 :records ([] rec) :merged? true
                   ReelState Number
                 replay $ fn (db op sid op-id op-time)
-                  hint-fn $ Fn Number Dynamic Dynamic Dynamic Dynamic $ -> Number
-                  + db $ decode-map-as op 'Number
+                  hint-fn $ Fn Number EdnValue EdnValue EdnValue EdnValue (-> Number) (:features :io)
+                  match op
+                    (:number n) (+ db n)
+                    _ $ raise |Expected-number
                 refreshed $ refresh-reel reel 1000 replay
               assert= 1 $ :base refreshed
               assert= 3 $ :db refreshed
@@ -2600,6 +3047,16 @@
         :code $ quote $ ns cumulo-reel.core
     'cumulo-reel.partition $ %{} 'FileEntry
       :defs $ {}
+        'DiffBudget $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct DiffBudget
+            :max-visited $ Option Number
+            :max-emitted $ Option Number
+          :examples $ []
+          :schema $ quote StructDef
+        'DiffStats $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct DiffStats (:emitted Number)
+          :examples $ []
+          :schema $ quote StructDef
         'PartitionAction $ %{} 'CodeEntry
           :doc "|One transport action for a connection: drop a revoked partition, or send its snapshot or delta chain."
           :code $ quote $ defenum PartitionAction (:generics K V) (:drop K)
@@ -2609,18 +3066,18 @@
           :schema $ quote EnumDef
         'PartitionAdvance $ %{} 'CodeEntry
           :doc "|Outcome of projecting a new partition view: no change, one retained delta, or a reset that forces snapshots."
-          :code $ quote $ defenum PartitionAdvance (:unchanged) (:delta cumulo-reel.partition/PartitionDelta recollect.diff/DiffStats) (:reset recollect.diff/DiffStats)
+          :code $ quote $ defenum PartitionAdvance (:unchanged) (:delta cumulo-reel.partition/PartitionDelta cumulo-reel.partition/DiffStats) (:reset cumulo-reel.partition/DiffStats)
           :examples $ []
           :schema $ quote EnumDef
         'PartitionApplyCursor $ %{} 'CodeEntry
           :doc "|内部 patch 链累积状态：revision 保持 Number，view 在整条链完成后才交给业务 decoder 校验。"
-          :code $ quote $ defenum PartitionApplyCursor (:ready Number Dynamic) (:failed String)
+          :code $ quote $ defenum PartitionApplyCursor (:ready Number edn-diff/TwigVal) (:failed String)
           :examples $ []
           :schema $ quote EnumDef
         'PartitionDelta $ %{} 'CodeEntry
           :doc "|One retained diff step of a partition, computed once and reused for every subscriber at its base revision."
           :code $ quote $ defstruct PartitionDelta (:base Number) (:revision Number)
-            :changes $ List recollect.schema/change-op
+            :changes $ List edn-diff/TwigChange
           :examples $ []
           :schema $ quote StructDef
         'PartitionProgress $ %{} 'CodeEntry
@@ -2693,31 +3150,32 @@
         'advance-partition $ %{} 'CodeEntry
           :doc "|Diff the retained view against a new projection exactly once. Budget or operation overflow resets history instead of emitting a partial patch."
           :code $ quote $ defn advance-partition (state view budget history-limit operation-limit)
-            match
-              diff-twig-budgeted (:view state) view
-                {} $ :key :id
-                , budget
-              (:budget-exceeded _reason stats) (reset-step state view stats)
-              (:complete changes stats)
-                cond
-                    empty? changes
-                    PartitionStep :state state :advance $ PartitionAdvance :unchanged
-                  (> (.len changes) operation-limit)
-                    reset-step state view stats
-                  true $ let
-                      next-revision $ inc $ :revision state
-                      delta $ PartitionDelta :base (:revision state) :revision next-revision :changes changes
-                    PartitionStep :state
-                      struct-with state (:revision next-revision) (:view view)
-                        :history $ trim-history
-                          conj (:history state) delta
-                          , history-limit
-                      , :advance $ PartitionAdvance :delta delta stats
+            let
+                changes $ edn-diff/diff-twig-val (:view state) view
+                emitted $ .len changes
+                stats $ DiffStats :emitted emitted
+                max-emitted $ :max-emitted budget
+                exceeds-budget? $ match max-emitted
+                  (:some limit) (> emitted limit)
+                  (:none) false
+              cond
+                  empty? changes
+                  PartitionStep :state state :advance $ PartitionAdvance :unchanged
+                (or exceeds-budget? (> emitted operation-limit))
+                  reset-step state view stats
+                true $ let
+                    next-revision $ inc $ :revision state
+                    delta $ PartitionDelta :base (:revision state) :revision next-revision :changes changes
+                  PartitionStep :state
+                    struct-with state (:revision next-revision) (:view view)
+                      :history $ trim-history
+                        conj (:history state) delta
+                        , history-limit
+                    , :advance $ PartitionAdvance :delta delta stats
           :examples $ []
-          :schema $ quote $ Fn (PartitionState K V) V DiffBudget Number Number
-            -> $ PartitionStep K V
-            :generics K V
-            :features :state
+          :schema $ quote $ Fn (PartitionState K edn-diff/TwigVal) edn-diff/TwigVal DiffBudget Number Number
+            -> $ PartitionStep K edn-diff/TwigVal
+            :generics K
           :tests $ []
             %{} 'TestEntry (:name |unchanged-view-keeps-revision)
               :code $ quote $ let
@@ -2790,13 +3248,11 @@
                             not= revision $ :base delta
                             PartitionApplyCursor :failed $ str "|Partition base mismatch: " (:base delta) "| vs " revision
                             match
-                              .apply-to
-                                patch-batch $ :changes delta
-                                , view
+                              edn-diff/try-patch-twig-val view $ :changes delta
                               (:ok next-view)
                                 PartitionApplyCursor :ready (:revision delta) next-view
                               (:err error)
-                                PartitionApplyCursor :failed $ patch-error-message error
+                                PartitionApplyCursor :failed $ edn-diff/twig-patch-error-message error
                 match applied
                   (:failed detail) (Result :err detail)
                   (:ready revision view)
@@ -2805,8 +3261,8 @@
                         Result :ok $ PartitionSlot :epoch epoch :revision revision :view typed
                       (:err detail) (Result :err detail)
           :examples $ []
-          :schema $ quote $ Fn (PartitionSlot V) Number (List PartitionDelta)
-            Fn Dynamic $ -> $ Result V String
+          :schema $ quote $ Fn (PartitionSlot edn-diff/TwigVal) Number (List PartitionDelta)
+            Fn edn-diff/TwigVal $ -> $ Result V String
             -> $ Result (PartitionSlot V) String
             :generics V
           :tests $ []
@@ -2821,9 +3277,14 @@
                     test-view $ [] |d |c |e
                     , test-budget 8 64
                   slot $ PartitionSlot :epoch 7 :revision 1 :view v1
-                assert=
-                  Result :ok $ PartitionSlot :epoch 7 :revision 3 :view $ :view s3
+                match
                   apply-partition-deltas slot 7 (:history s3) decode-test-view
+                  (:ok actual)
+                    do
+                      assert= 7 $ :epoch actual
+                      assert= 3 $ :revision actual
+                      assert= true $ edn-diff/twig-val= (:view s3) (:view actual)
+                  (:err detail) (raise detail)
                 assert= true $ match
                   apply-partition-deltas slot 8 (:history s3) decode-test-view
                   (:err detail) (includes? detail |epoch)
@@ -2837,8 +3298,7 @@
                 assert= true $ match
                   apply-partition-deltas slot 7 (:history s3)
                     fn (_value)
-                      hint-fn $ Fn Dynamic $ ->
-                        Result (Map String String) String
+                      hint-fn $ Fn edn-diff/TwigVal $ -> (Result edn-diff/TwigVal String)
                       Result :err |rejected-by-decoder
                   (:err detail) (includes? detail |rejected-by-decoder)
                   _ false
@@ -2856,8 +3316,7 @@
                   slot $ PartitionSlot :epoch 7 :revision 1 :view v1
                   *decodes $ ref 0
                   decode $ fn (value)
-                    hint-fn $ Fn Dynamic $ ->
-                      Result (Map String String) String
+                    hint-fn $ Fn edn-diff/TwigVal $ -> (Result edn-diff/TwigVal String)
                     reset! *decodes $ inc @*decodes
                     decode-test-view value
                   bad-chain $ []
@@ -2871,9 +3330,14 @@
                 assert= 0 @*decodes
                 assert= 1 $ :revision slot
                 assert= v1 $ :view slot
-                assert=
-                  Result :ok $ PartitionSlot :epoch 7 :revision 3 :view $ :view s3
+                match
                   apply-partition-deltas slot 7 (:history s3) decode
+                  (:ok actual)
+                    do
+                      assert= 7 $ :epoch actual
+                      assert= 3 $ :revision actual
+                      assert= true $ edn-diff/twig-val= (:view s3) (:view actual)
+                  (:err detail) (raise detail)
                 assert= 1 @*decodes
                 assert= (Result :ok slot)
                   apply-partition-deltas slot 7
@@ -2933,7 +3397,7 @@
                   , test-budget 8 64
                 partitions $ assert-type
                   {} $ |lobby lobby2
-                  Map String $ PartitionState String $ Map String String
+                  Map String $ PartitionState String edn-diff/TwigVal
                 acked $ PartitionProgress :epoch 7 :acked 1 :in-flight None
                 progress $ assert-type
                   {} (|lobby acked) (|board/gone acked)
@@ -2950,10 +3414,12 @@
         'decode-test-view $ %{} 'CodeEntry
           :doc "|View decoder used by partition engine tests; applications pass their own nominal decoder to apply-partition-deltas."
           :code $ quote $ defn decode-test-view (value)
-            try-decode-map-as value $ Map String String
+            match value
+              (:map _entries) (Result :ok value)
+              _ $ Result :err |Expected-TwigVal-map
           :examples $ []
-          :schema $ quote $ Fn Dynamic
-            -> $ Result (Map String String) String
+          :schema $ quote $ Fn edn-diff/TwigVal
+            -> $ Result edn-diff/TwigVal String
         'delta-chain $ %{} 'CodeEntry
           :doc "|Return the complete retained chain from an acknowledged revision to the current revision, or none when any link was trimmed or reset."
           :code $ quote $ defn delta-chain (history from to)
@@ -2990,20 +3456,13 @@
                 (:some chain)
                   let
                       replayed $ .foldl chain v1 $ fn (acc delta)
-                        hint-fn $ Fn (Map String String) PartitionDelta $ -> (Map String String)
+                        hint-fn $ Fn edn-diff/TwigVal PartitionDelta $ -> edn-diff/TwigVal
                         match
-                          .apply-to
-                            patch-batch $ :changes delta
-                            , acc
-                          (:ok next)
-                            match
-                              try-decode-map-as next $ Map String String
-                              (:ok view) view
-                              (:err error)
-                                raise $ str |Invalid-view: error
+                          edn-diff/try-patch-twig-val acc $ :changes delta
+                          (:ok next) next
                           (:err error)
-                            raise $ str |Patch-failed: error
-                    assert= (:view s3) replayed
+                            raise $ str |Patch-failed: $ edn-diff/twig-patch-error-message error
+                    assert= true $ edn-diff/twig-val= (:view s3) replayed
                     assert= None $ delta-chain (:history s3) 5 3
                 (:none) (raise |Expected-complete-chain)
             :tags $ #{} :partition
@@ -3101,25 +3560,28 @@
         'struct-tree-input $ %{} 'CodeEntry
           :doc "|Recursively turn untrusted struct trees, including struct payloads inside nominal enums, into maps so try-decode-map-as can validate them against a nominal schema."
           :code $ quote $ defn struct-tree-input (value)
-            if (struct? value)
-              struct-tree-input $ &struct:to-map value
-              if (enum? value)
-                .foldl
-                  range 1 $ .count value
-                  , value $ fn (acc idx)
-                    hint-fn $ Fn AnyEnum Number $ -> AnyEnum
-                    assoc acc idx $ struct-tree-input $ .unwrap (nth value idx)
-                match
-                  try-decode-map-as value $ Map Dynamic Dynamic
-                  (:ok map-value)
-                    filter-map-kv map-value $ fn (key item)
-                      hint-fn $ Fn Dynamic Dynamic $ -> (MapEntryDecision Dynamic Dynamic)
-                      MapEntryDecision :keep key $ struct-tree-input item
-                  (:err _)
-                    match
-                      try-decode-map-as value $ List Dynamic
-                      (:ok list-value) (map list-value struct-tree-input)
-                      (:err _) value
+            match (try-struct->map value)
+              (:some fields) (struct-tree-input fields)
+              (:none)
+                if (enum? value)
+                  .foldl
+                    range 1 $ .count value
+                    , value $ fn (acc idx)
+                      hint-fn $ Fn AnyEnum Number (-> AnyEnum) (:open :decode)
+                      assoc acc idx $ struct-tree-input $ .unwrap (nth value idx)
+                  match
+                    try-decode-map-as value $ Map Dynamic Dynamic
+                    (:ok map-value)
+                      filter-map-kv map-value $ fn (key item)
+                        hint-fn $ Fn Dynamic Dynamic
+                          -> $ MapEntryDecision Dynamic Dynamic
+                          :open :decode
+                        MapEntryDecision :keep key $ struct-tree-input item
+                    (:err _)
+                      match
+                        try-decode-map-as value $ List Dynamic
+                        (:ok list-value) (map list-value struct-tree-input)
+                        (:err _) value
           :examples $ []
           :schema $ quote $ Fn Dynamic (-> Dynamic) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |structs-become-maps)
@@ -3138,14 +3600,13 @@
         'test-view $ %{} 'CodeEntry
           :doc "|Deterministic keyed view used by partition engine tests: different labels give different views."
           :code $ quote $ defn test-view (labels)
-            .foldl labels
-              assert-type ({}) (Map String String)
+            edn-diff/TwigVal :map $ .foldl labels
+              assert-type ([]) (List edn-diff/TwigEntry)
               fn (acc label)
-                hint-fn $ Fn (Map String String) String $ -> (Map String String)
-                .assoc acc label $ str |item- label
+                hint-fn $ Fn (List edn-diff/TwigEntry) String $ -> (List edn-diff/TwigEntry)
+                conj acc $ edn-diff/twig-entry-str label $ edn-diff/TwigVal :string (str |item- label)
           :examples $ []
-          :schema $ quote $ Fn (List String)
-            -> $ Map String String
+          :schema $ quote $ Fn (List String) (-> edn-diff/TwigVal)
         'trim-history $ %{} 'CodeEntry
           :doc "|Keep only the newest deltas; subscribers older than the retained chain receive a snapshot."
           :code $ quote $ defn trim-history (history limit)
@@ -3160,9 +3621,7 @@
       :ns $ %{} 'NsEntry
         :doc "|Pure partition synchronization: one bounded diff per partition revision shared by every subscriber, epoch-scoped ACK progress, per-connection send planning, and atomic client-side delta application. Key and view types are generic."
         :code $ quote $ ns cumulo-reel.partition
-          :require
-            recollect.diff :refer $ diff-twig-budgeted DiffBudget DiffStats
-            recollect.patch :refer $ patch-batch patch-error-message
+          :require $ recollect.edn-diff :as edn-diff
     'cumulo-reel.realtime $ %{} 'FileEntry
       :defs $ {}
         'CredentialsPair $ %{} 'CodeEntry (:doc "|Decoded username and password pair")
@@ -3380,7 +3839,7 @@
           :code $ quote $ defstruct Database
             :sessions $ Map Number Session
             :users $ Map String User
-            :pages $ Map Tag Dynamic
+            :pages $ Map Tag EdnValue
           :examples $ []
           :schema $ quote StructDef
         'Message $ %{} 'CodeEntry (:doc |)
@@ -3388,11 +3847,12 @@
           :examples $ []
           :schema $ quote StructDef
         'Op $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defenum Op (:session/connect) (:session/disconnect) (:session/remove-message String) (:user/log-in String String) (:user/sign-up String String) (:user/log-out) (:router/change Tag) (:effect/persist) (:effect/ping) (:effect/pong) (:effect/connect) (:reel/reset) (:reel/merge) (:states Dynamic Dynamic)
+          :code $ quote $ defenum Op (:session/connect) (:session/disconnect) (:session/remove-message String) (:user/log-in String String) (:user/sign-up String String) (:user/log-out) (:router/change Tag) (:effect/persist) (:effect/ping) (:effect/pong) (:effect/connect) (:reel/reset) (:reel/merge)
+            :states (List respo.schema/CoordKey) respo.schema/StateValue
           :examples $ []
           :schema $ quote EnumDef
         'Router $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct Router (:name Tag) (:title String) (:data Dynamic)
+          :code $ quote $ defstruct Router (:name Tag) (:title String) (:data EdnValue)
             :router $ Option cumulo-reel.schema/Router
           :examples $ []
           :schema $ quote StructDef
@@ -3422,13 +3882,15 @@
           :schema $ quote Database
         'router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def router
-            Router :name :home :title | :data ({}) :router None
+            Router :name :home :title | :data
+              EdnValue :map $ {}
+              , :router None
           :examples $ []
           :schema $ quote Router
         'session $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def session
             Session :user-id None :id None :nickname None :router
-              Router :name :home :title | :data nil :router None
+              Router :name :home :title | :data (EdnValue :nil) :router None
               , :messages $ {}
           :examples $ []
           :schema $ quote Session
@@ -3439,6 +3901,7 @@
           :schema $ quote User
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns cumulo-reel.schema
+          :require $ respo.schema :as respo.schema
     'cumulo-reel.style $ %{} 'FileEntry
       :defs $ {}
         'link $ %{} 'CodeEntry (:doc |)

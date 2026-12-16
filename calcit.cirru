@@ -342,12 +342,15 @@
                     assert-type ([]) (List respo.schema/CoordKey)
                 state $ match (calcit.core/get states :data)
                   (:some value)
-                    match (nil->option value)
-                      (:none) initial-state
-                      (:some non-nil)
-                        match (try-struct->map non-nil)
-                          (:some as-map) (decode-map-as as-map 'cumulo-reel.app.comp.login/LoginState)
-                          (:none) (decode-map-as non-nil 'cumulo-reel.app.comp.login/LoginState)
+                    match (try-struct->map value)
+                      (:some as-map)
+                        match (try-decode-map-as as-map 'cumulo-reel.app.comp.login/LoginState)
+                          (:ok decoded) decoded
+                          (:err _) initial-state
+                      (:none)
+                        match (try-decode-map-as value 'cumulo-reel.app.comp.login/LoginState)
+                          (:ok decoded) decoded
+                          (:err _) initial-state
                   (:none) initial-state
               div
                 {} $ :style $ style/merge-styles ui/flex ui/center
@@ -3605,7 +3608,7 @@
                     range 1 $ &enum:count value
                     , value $ fn (acc idx)
                       hint-fn $ Fn Dynamic Number (-> Dynamic) (:open :decode)
-                      assoc acc idx $ struct-tree-input $ &enum:nth value idx
+                      &enum:assoc acc idx $ struct-tree-input $ &enum:nth value idx
                   match
                     try-decode-map-as value $ Map Dynamic Dynamic
                     (:ok map-value)
@@ -3950,12 +3953,13 @@
           :schema $ quote $ Map Tag respo-ui.schema/StyleValue
         'merge-styles $ %{} 'CodeEntry
           :doc "|Combines heterogeneous Respo style maps at the rendering boundary."
-          :code $ quote $ defn merge-styles (x0 & xs) (reduce xs x0 &merge)
+          :code $ quote $ defmacro merge-styles (x0 & xs)
+            foldl xs x0 $ fn (acc item)
+              hint-fn $ Fn Syntax Syntax $ -> Syntax
+              quasiquote $ &merge ~acc ~item
           :examples $ []
-          :schema $ quote $ Fn (Map Tag V)
-            & $ Map Tag V
-            -> $ Map Tag V
-            :generics V
+          :schema $ quote $ Macro Syntax (& Syntax)
+            -> $ Expr $ Map Tag respo-ui.schema/StyleValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns cumulo-reel.style
           :require

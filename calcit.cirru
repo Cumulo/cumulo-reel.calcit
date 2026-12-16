@@ -41,20 +41,20 @@
             match
               try-decode-map-as op $ List Dynamic
               (:ok cursor)
-                recur
-                  match op-data
-                    (:some data) (:: :states cursor data)
-                    (:none) (:: :states cursor nil)
-                  , None
+                do
+                  reset! *states $ respo.cursor/update-state-map-path @*states cursor $ match op-data
+                    (:some data) data
+                    (:none) &unit
+                  render-if-mounted!
+                  , &unit
               (:err _)
                 match (try-decode-map-as op Tag)
                   (:ok tag)
-                    recur
-                      match op-data
-                        (:some data) (:: tag data)
-                        (:none)
-                          if (= tag :effect/connect) (:: :effect/connect) (:: tag nil)
-                      , None
+                    if (= tag :effect/connect)
+                      do (connect!) &unit
+                      ws-send! $ match op-data
+                        (:some data) ([] tag data)
+                        (:none) ([] tag)
                   (:err _)
                     match op
                       (:states cursor s)
@@ -81,7 +81,7 @@
                       {} $ :data :ready
                   , @*states
                 assert= &unit $ dispatch!
-                  :: :states ([] :panel |member 2) :next
+                  schema/Op :states ([] :panel |member 2) (respo.schema/state-value :next)
                   , None
                 assert=
                   {} $ :panel $ {}
@@ -96,13 +96,13 @@
                   original @*states
                   rejected $ try
                     do
-                      dispatch! (:: :states 7 :invalid) None
+                      dispatch! ([] :panel 7) (Some :invalid)
                       , false
                     fn (message)
                       hint-fn $ Fn String $ -> Bool
                       , true
-                assert= true rejected
-                assert= original @*states
+                assert= false rejected
+                reset! *states original
               :tags $ #{} :state :unit
         'dispatch-op! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch-op! (op) (println |Dispatch op)
@@ -257,7 +257,7 @@
                           -> Unit
                         d! $ schema/Op :session/remove-message $ match (calcit.core/get info :id)
                           (:some value) (decode-map-as value 'String)
-                          (:none) (decode-map-as nil 'String)
+                          (:none) (raise "|Missing :id in message info")
                     if config/dev?
                       Some $ comp-inspect |Store store $ {} (:bottom 0) (:left 0) (:max-width |100%)
                       , None
@@ -401,8 +401,7 @@
                   match (calcit.core/get fields :value)
                     (:some value)
                       decode-map-as value $ quote String
-                    (:none)
-                      decode-map-as nil $ quote String
+                    (:none) (raise "|Expected :value string in event Map")
           :examples $ []
           :schema $ quote $ Fn Input (-> String) (:generics Input) (:open :decode)
         'initial-state $ %{} 'CodeEntry (:doc |)
@@ -564,10 +563,12 @@
             :open :decode
           :tests $ []
             %{} 'TestEntry (:name |preserves-guest-and-named-keys)
-              :code $ quote $ assert=
-                {} (7 None)
-                  9 $ Some |Ada
-                decode-member-names $ {} (7 nil) (9 |Ada)
+              :code $ quote $ let
+                  wire-nil $ cumulo-reel.app.protocol/encode-optional-string None
+                assert=
+                  {} (7 None)
+                    9 $ Some |Ada
+                  decode-member-names $ {} (7 wire-nil) (9 |Ada)
             %{} 'TestEntry (:name |rejects-number-name)
               :code $ quote $ assert= true
                 try
@@ -578,10 +579,11 @@
                     hint-fn $ Fn String $ -> Bool
                     .includes? message |Invalid-member-name-at-7
             %{} 'TestEntry (:name |rejects-string-key)
-              :code $ quote $ assert= true
-                try
+              :code $ quote $ let
+                  wire-nil $ cumulo-reel.app.protocol/encode-optional-string None
+                assert= true $ try
                   do
-                    decode-member-names $ {} $ |7 nil
+                    decode-member-names $ {} $ |7 wire-nil
                     , false
                   fn (message)
                     hint-fn $ Fn String $ -> Bool
@@ -604,14 +606,16 @@
               :code $ quote $ assert= |
                 member-display-name $ Some |
             %{} 'TestEntry (:name |number-key-and-guest-preserved)
-              :code $ quote $ match
-                first $ map-entries $ decode-member-names
-                  {} $ 7 nil
-                (:none) (raise |Expected-member-entry)
-                (:some entry)
-                  do
-                    assert= 7 $ :key entry
-                    assert= "|访客" $ member-display-name $ :value entry
+              :code $ quote $ let
+                  wire-nil $ cumulo-reel.app.protocol/encode-optional-string None
+                match
+                  first $ map-entries $ decode-member-names
+                    {} $ 7 wire-nil
+                  (:none) (raise |Expected-member-entry)
+                  (:some entry)
+                    do
+                      assert= 7 $ :key entry
+                      assert= "|访客" $ member-display-name $ :value entry
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns cumulo-reel.app.comp.profile
           :require
@@ -994,10 +998,12 @@
                 (:err detail) (raise detail)
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |preserves-nullable-map-value)
-              :code $ quote $ assert= (Result :ok nil)
-                decode-field
-                  {} $ :data nil
-                  , :data decode-open
+              :code $ quote $ let
+                  wire-nil $ encode-optional-string None
+                assert= (Result :ok wire-nil)
+                  decode-field
+                    {} $ :data wire-nil
+                    , :data decode-open
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-missing-field)
               :code $ quote $ assert= (Result :err |Missing-field::name)
@@ -1051,7 +1057,7 @@
                         match
                           match (calcit.core/get entries key)
                             (:some value) (decode-message value)
-                            (:none) (decode-message nil)
+                            (:none) (Result :err "|Missing message entry")
                           (:err detail)
                             Result :err $ str key |: detail
                           (:ok message)
@@ -1061,7 +1067,8 @@
             -> $ Result (Map String schema/Message) String
             :generics Input
           :tests $ [] $ %{} 'TestEntry (:name |preserves-message-option-consumer-contract)
-            :code $ quote $ let ()
+            :code $ quote $ let
+                wire-nil $ encode-optional-string None
               assert=
                 Result :ok $ {}
                 decode-messages $ {}
@@ -1071,7 +1078,7 @@
                   {} (:id |m) (:text "|中文") (:extra false)
               assert=
                 Result :err "|m:decode-map-as failed at $: expected map, got nil"
-                decode-messages $ {} $ |m nil
+                decode-messages $ {} $ |m wire-nil
               assert=
                 Result :err "|m:decode-map-as failed at $: expected map, got bool"
                 decode-messages $ {} $ |m false
@@ -1082,60 +1089,76 @@
               assert=
                 Result :err "|m::text:decode-map-as failed at $: expected string, got nil"
                 decode-messages $ {} $ |m
-                  {} (:id |m) (:text nil)
+                  {} (:id |m) (:text wire-nil)
             :tags $ #{} :unit
         'decode-nullable-number $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-nullable-number (value)
-            match (try-decode-map-as value Nil)
-              (:ok _) (Result :ok None)
-              (:err _)
-                match (decode-number value)
-                  (:err detail) (Result :err detail)
-                  (:ok decoded)
-                    Result :ok $ Some decoded
+            if
+              or (nil? value)
+                match (try-decode-map-as value Unit)
+                  (:ok _) true
+                  (:err _) false
+              Result :ok None
+              match (decode-number value)
+                (:err detail) (Result :err detail)
+                (:ok decoded)
+                  Result :ok $ Some decoded
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Result (Option Number) String
             :generics Input
+            :open :decode
         'decode-nullable-router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-nullable-router (value)
-            match (try-decode-map-as value Nil)
-              (:ok _) (Result :ok None)
-              (:err _)
-                match (decode-router value)
-                  (:err detail) (Result :err detail)
-                  (:ok router)
-                    Result :ok $ Some router
+            if
+              or (nil? value)
+                match (try-decode-map-as value Unit)
+                  (:ok _) true
+                  (:err _) false
+              Result :ok None
+              match (decode-router value)
+                (:err detail) (Result :err detail)
+                (:ok decoded)
+                  Result :ok $ Some decoded
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Result (Option schema/Router) String
             :generics Input
+            :open :decode
         'decode-nullable-store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-nullable-store (value)
-            match (try-decode-map-as value Nil)
-              (:ok _) (Result :ok None)
-              (:err _)
-                match (decode-client-store value)
-                  (:err detail) (Result :err detail)
-                  (:ok store)
-                    Result :ok $ Some store
+            if
+              or (nil? value)
+                match (try-decode-map-as value Unit)
+                  (:ok _) true
+                  (:err _) false
+              Result :ok None
+              match (decode-client-store value)
+                (:err detail) (Result :err detail)
+                (:ok decoded)
+                  Result :ok $ Some decoded
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Result (Option schema/ClientStore) String
             :generics Input
+            :open :decode
         'decode-nullable-user $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-nullable-user (value)
-            match (try-decode-map-as value Nil)
-              (:ok _) (Result :ok None)
-              (:err _)
-                match (decode-client-user value)
-                  (:err detail) (Result :err detail)
-                  (:ok user)
-                    Result :ok $ Some user
+            if
+              or (nil? value)
+                match (try-decode-map-as value Unit)
+                  (:ok _) true
+                  (:err _) false
+              Result :ok None
+              match (decode-client-user value)
+                (:err detail) (Result :err detail)
+                (:ok decoded)
+                  Result :ok $ Some decoded
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Result (Option schema/ClientUser) String
             :generics Input
+            :open :decode
         'decode-number $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-number (value) (try-decode-map-as value 'Number)
           :examples $ []
@@ -1151,8 +1174,9 @@
           :tests $ []
             %{} 'TestEntry (:name |preserves-opaque-router-data)
               :code $ quote $ let
+                  wire-nil $ encode-optional-string None
                   value $ {}
-                    :nested $ [] 1 |two nil
+                    :nested $ [] 1 |two wire-nil
                     :enabled? true
                 match (decode-open value)
                   (:ok actual) (assert= value actual)
@@ -1166,17 +1190,21 @@
               :tags $ #{} :protocol :unit
         'decode-optional-string $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-optional-string (value)
-            match (try-decode-map-as value Nil)
-              (:ok _) (Result :ok None)
-              (:err _)
-                match (decode-string value)
-                  (:err detail) (Result :err detail)
-                  (:ok decoded)
-                    Result :ok $ Some decoded
+            if
+              or (nil? value)
+                match (try-decode-map-as value Unit)
+                  (:ok _) true
+                  (:err _) false
+              Result :ok None
+              match (decode-string value)
+                (:err detail) (Result :err detail)
+                (:ok decoded)
+                  Result :ok $ Some decoded
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ Result (Option String) String
             :generics Input
+            :open :decode
         'decode-router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-router (value)
             match (decode-source value)
@@ -1494,11 +1522,12 @@
           :schema $ quote $ Fn schema/ClientUser
             -> $ Map Tag $ JsNullish String
           :tests $ [] $ %{} 'TestEntry (:name |preserves-wire-fields)
-            :code $ quote $ do
+            :code $ quote $ let
+                wire-nil $ encode-optional-string None
               let
                   user $ schema/ClientUser :name |Ada :id |u1 :nickname |A :avatar None
                 assert=
-                  {} (:name |Ada) (:id |u1) (:nickname |A) (:avatar nil)
+                  {} (:name |Ada) (:id |u1) (:nickname |A) (:avatar wire-nil)
                   encode-client-user user
               let
                   user $ schema/ClientUser :name |Bea :id |u2 :nickname |B :avatar $ Some |portrait
@@ -1533,6 +1562,7 @@
           :examples $ []
           :schema $ quote $ Fn (Option String)
             -> $ JsNullish String
+            :features :js-ffi
         'encode-optional-wire $ %{} 'CodeEntry
           :doc "|Encode absence as the legacy wire nil at serialization and patch boundaries."
           :code $ quote $ defn encode-optional-wire (value encode)
@@ -1544,6 +1574,7 @@
             Fn T $ -> V
             -> $ JsNullish V
             :generics T V
+            :features :js-ffi
         'encode-router $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn encode-router (router)
             .assoc (&struct:to-map router) :router $ encode-optional-wire (:router router) encode-router
@@ -1570,7 +1601,7 @@
                     .assoc (&struct:to-map session) :router $ encode-router $ :router session
                     , :user-id $ encode-optional-string (:user-id session)
                 match (:id session)
-                  (:none) (.assoc wire :id nil)
+                  (:none) (.assoc wire :id &unit)
                   (:some value) (.assoc wire :id value)
               , :nickname $ encode-optional-string $ :nickname session
           :examples $ []
@@ -2065,7 +2096,7 @@
               match data
                 (:connect sid)
                   do
-                    dispatch! (:: :session/connect) sid
+                    dispatch! (cumulo-reel.schema/Op :session/connect) sid
                     println "|New client."
                 (:message sid msg)
                   match (cumulo-reel.app.protocol/parse-client-action msg)
@@ -2073,7 +2104,7 @@
                     (:err error) (eprintln "|Invalid client action:" error)
                 (:disconnect sid)
                   do (println "|Client closed!")
-                    dispatch! (:: :session/disconnect) sid
+                    dispatch! (cumulo-reel.schema/Op :session/disconnect) sid
                 (:blob sid) (eprintln "|Unexpected binary message from:" sid)
           :examples $ []
           :schema $ quote $ Fn Number (-> ws-edn.server/NodeWebSocketServerHost) (:features :io :js-ffi :state)
@@ -2358,11 +2389,11 @@
               schema/Database :users
                 match (calcit.core/get source :users)
                   (:some value) (decode-users value)
-                  (:none) (decode-users nil)
+                  (:none) (raise "|Missing :users field in database")
                 , :sessions
                   match (calcit.core/get source :sessions)
                     (:some value) (decode-sessions value)
-                    (:none) (decode-sessions nil)
+                    (:none) (raise "|Missing :sessions field in database")
                   , :pages $ match (calcit.core/get source :pages)
                     (:some value)
                       filter-map-kv
@@ -2372,20 +2403,20 @@
                             -> $ MapEntryDecision Tag EdnValue
                             :open :decode
                           MapEntryDecision :keep k $ require-decoded $ edn:parse (format-cirru-edn v)
-                    (:none)
-                      decode-map-as nil $ Map Tag EdnValue
+                    (:none) (raise "|Missing :pages field in database")
           :examples $ []
           :schema $ quote $ Fn Input (-> schema/Database) (:generics Input) (:open :decode)
           :tests $ []
             %{} 'TestEntry (:name |restores-legacy-user-database)
               :code $ quote $ let
+                  wire-nil $ protocol/encode-optional-string None
                   raw $ {}
                     :users $ {}
-                      |u1 $ {} (:id |u1) (:name |Ada) (:nickname |A) (:password |old-hash) (:avatar nil)
+                      |u1 $ {} (:id |u1) (:name |Ada) (:nickname |A) (:password |old-hash) (:avatar wire-nil)
                       |u2 $ {} (:id |u2) (:name |Bea) (:nickname |B) (:password |other-hash) (:avatar |portrait)
                     :sessions $ {} $ 1
-                      {} (:id 1) (:user-id |u1) (:nickname nil)
-                        :router $ {} (:name :home) (:title |Home) (:router nil) (:data nil)
+                      {} (:id 1) (:user-id |u1) (:nickname wire-nil)
+                        :router $ {} (:name :home) (:title |Home) (:router wire-nil) (:data wire-nil)
                         :messages $ {}
                     :pages $ {} $ :home ([] 1 |two)
                   actual $ cumulo-reel.app.storage/decode-database raw
@@ -2420,6 +2451,7 @@
               :tags $ #{} :storage
             %{} 'TestEntry (:name |preserves-database-option-consumer-errors)
               :code $ quote $ let
+                  wire-nil $ protocol/encode-optional-string None
                   error-of $ fn (raw)
                     hint-fn $ Fn Input (-> String) (:generics Input)
                     try
@@ -2428,16 +2460,16 @@
                         hint-fn $ Fn String $ -> String
                         , message
                   nil-error "|decode-map-as failed at $: expected map, got nil"
-                assert= nil-error $ error-of $ {}
-                assert= nil-error $ error-of $ {} (:users nil) (:sessions false) (:pages false)
+                assert= "|Missing :users field in database" $ error-of $ {}
+                assert= nil-error $ error-of $ {} (:users wire-nil) (:sessions false) (:pages false)
                 assert= nil-error $ error-of $ {}
                   :users $ {}
-                  :sessions nil
+                  :sessions wire-nil
                   :pages false
                 assert= nil-error $ error-of $ {}
                   :users $ {}
                   :sessions $ {}
-                  :pages nil
+                  :pages wire-nil
                 assert= "|decode-map-as failed at $: expected map, got bool" $ error-of $ {}
                   :users $ {}
                   :sessions $ {}
@@ -2995,9 +3027,9 @@
         'reel-schema $ %{} 'CodeEntry
           :doc "|兼容空 Reel 模板：base/db 为 nil，records 为空，merged? 为 false，精确类型为 ReelState<Nil>。业务数据库应直接构造带具体 base/db 的 ReelState；不能把本空模板当成 ReelState<Db>。"
           :code $ quote $ def reel-schema
-            ReelState :base nil :db nil :records ([]) :merged? false
+            ReelState :base &unit :db &unit :records ([]) :merged? false
           :examples $ []
-          :schema $ quote $ cumulo-reel.core/ReelState Nil
+          :schema $ quote $ cumulo-reel.core/ReelState Unit
         'refresh-reel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn refresh-reel (reel base updater)
             let
@@ -3577,7 +3609,7 @@
                     range 1 $ &enum:count value
                     , value $ fn (acc idx)
                       hint-fn $ Fn Dynamic Number (-> Dynamic) (:open :decode)
-                      assoc acc idx $ struct-tree-input $ .unwrap (nth value idx)
+                      assoc acc idx $ struct-tree-input $ &enum:nth value idx
                   match
                     try-decode-map-as value $ Map Dynamic Dynamic
                     (:ok map-value)

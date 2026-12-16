@@ -1740,7 +1740,7 @@
             %{} 'TestEntry (:name |accepts-anonymous-sign-up)
               :code $ quote $ assert=
                 Result :ok $ schema/Op :user/sign-up |Ada |secret
-                parse-client-action $ format-cirru-edn $ :: :user/sign-up |Ada |secret
+                parse-client-action "|:: :user/sign-up |Ada |secret"
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |accepts-nominal-log-in)
               :code $ quote $ assert=
@@ -1751,28 +1751,24 @@
               :code $ quote $ do
                 assert=
                   Result :ok $ schema/Op :router/change :profile
-                  parse-client-action $ format-cirru-edn $ :: :router/change :profile
+                  parse-client-action "|:: :router/change :profile"
                 assert=
                   Result :ok $ schema/Op :user/log-out
-                  parse-client-action $ format-cirru-edn $ :: :user/log-out
+                  parse-client-action "|:: :user/log-out"
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-invalid-action-payload)
               :code $ quote $ assert= true
-                .err? $ parse-client-action $ format-cirru-edn (:: :user/sign-up |Ada 3)
+                .err? $ parse-client-action "|:: :user/sign-up |Ada 3"
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-extra-and-missing-action-payload)
               :code $ quote $ do
-                assert= true $ .err? $ parse-client-action
-                  format-cirru-edn $ :: :user/sign-up |Ada
-                assert= true $ .err? $ parse-client-action
-                  format-cirru-edn $ :: :user/log-out |extra
-                assert= true $ .err? $ parse-client-action
-                  format-cirru-edn $ :: :router/change |profile
+                assert= true $ .err? $ parse-client-action "|:: :user/sign-up |Ada"
+                assert= true $ .err? $ parse-client-action "|:: :user/log-out |extra"
+                assert= true $ .err? $ parse-client-action "|:: :router/change |profile"
               :tags $ #{} :protocol :unit
             %{} 'TestEntry (:name |rejects-unknown-and-malformed-action)
               :code $ quote $ do
-                assert= true $ .err? $ parse-client-action
-                  format-cirru-edn $ :: :unknown
+                assert= true $ .err? $ parse-client-action "|:: :unknown"
                 assert= true $ .err? $ parse-client-action |{}
                 assert= true $ .err? $ parse-client-action |not-cirru-edn
               :tags $ #{} :protocol :unit

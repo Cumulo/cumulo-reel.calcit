@@ -162,9 +162,7 @@
         'render-app! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-app! (renderer)
             with-memo-frame $ fn () $ renderer mount-target (comp-container @*states @*store)
-              fn (op)
-                fn-type $ Fn schema/Op (-> Unit) (:features :io :state)
-                dispatch-op! op
+              fn (op) (dispatch-op! op)
           :examples $ []
           :schema $ quote $ Fn
             Fn respo.dom/DomElement respo.schema/Component
@@ -1050,10 +1048,6 @@
                     Result :ok $ {}
                     Result (Map String schema/Message) String
                   fn (acc key)
-                    fn-type $ Fn
-                      Result (Map String schema/Message) String
-                      , String $ ->
-                        Result (Map String schema/Message) String
                     match acc
                       (:err detail) (Result :err detail)
                       (:ok decoded)
@@ -1318,10 +1312,6 @@
                     Result :ok $ {}
                     Result (Map String schema/Message) String
                   fn (acc entry)
-                    fn-type $ Fn
-                      Result (Map String schema/Message) String
-                      , edn-diff/TwigEntry $ ->
-                        Result (Map String schema/Message) String
                     match acc
                       (:err detail) (Result :err detail)
                       (:ok m)
@@ -1624,8 +1614,6 @@
                 map-entries $ :messages session
                 assert-type ([]) (List edn-diff/TwigEntry)
                 fn (acc entry)
-                  fn-type $ Fn (List edn-diff/TwigEntry) (MapEntry String schema/Message)
-                    -> $ List edn-diff/TwigEntry
                   let
                       msg $ :value entry
                     conj acc $ edn-diff/twig-entry-str (:key entry)
@@ -2242,10 +2230,7 @@
           :code $ quote $ defn on-interrupt! (callback)
             let
                 proc $ js-cast js/process 'NodeProcessHost
-              proc .on |SIGINT $ fn (signal-name signal-number)
-                fn-type $ Fn String Number $ -> Unit
-                callback
-                , &unit
+              proc .on |SIGINT $ fn (signal-name signal-number) (callback) &unit
               , &unit
           :examples $ []
           :schema $ quote $ Fn
@@ -2711,9 +2696,7 @@
             let
                 maybe-user $ find
                   .to-list $ .distinct-values db.:users
-                  fn (user)
-                    fn-type $ Fn schema/User $ -> Bool
-                    = username user.:name
+                  fn (user) (= username user.:name)
                 session $ assert-type
                   match (get db.:sessions sid)
                     (:some found) found
@@ -2756,9 +2739,7 @@
             let
                 maybe-user $ find
                   .to-list $ .distinct-values db.:users
-                  fn (user)
-                    fn-type $ Fn schema/User $ -> Bool
-                    = username user.:name
+                  fn (user) (= username user.:name)
                 session $ assert-type
                   match (get db.:sessions sid)
                     (:some found) found
@@ -3465,7 +3446,6 @@
           :code $ quote $ defn delta-chain (history from to)
             match
               find-index history $ fn (delta)
-                fn-type $ Fn PartitionDelta $ -> Bool
                 = from $ :base delta
               (:none) None
               (:some index)
@@ -3643,7 +3623,6 @@
             edn-diff/TwigVal :map $ .foldl labels
               assert-type ([]) (List edn-diff/TwigEntry)
               fn (acc label)
-                fn-type $ Fn (List edn-diff/TwigEntry) String $ -> (List edn-diff/TwigEntry)
                 conj acc $ edn-diff/twig-entry-str label $ edn-diff/TwigVal :string (str |item- label)
           :examples $ []
           :schema $ quote $ Fn (List String) (-> edn-diff/TwigVal)

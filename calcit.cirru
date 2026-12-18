@@ -99,7 +99,7 @@
                       dispatch! ([] :panel 7) (Some :invalid)
                       , false
                     fn (message)
-                      hint-fn $ Fn String $ -> Bool
+                      fn-type $ Fn String $ -> Bool
                       , true
                 assert= false rejected
                 reset! *states original
@@ -163,7 +163,7 @@
           :code $ quote $ defn render-app! (renderer)
             with-memo-frame $ fn () $ renderer mount-target (comp-container @*states @*store)
               fn (op)
-                hint-fn $ Fn schema/Op (-> Unit) (:features :io :state)
+                fn-type $ Fn schema/Op (-> Unit) (:features :io :state)
                 dispatch-op! op
           :examples $ []
           :schema $ quote $ Fn
@@ -245,14 +245,14 @@
                     comp-messages
                       filter-map-kv (session.:messages)
                         fn (id message)
-                          hint-fn $ Fn String schema/Message $ ->
+                          fn-type $ Fn String schema/Message $ ->
                             MapEntryDecision String $ Map Tag String
                           MapEntryDecision :keep id $ {}
                             :id $ :id message
                             :text $ :text message
                       {}
                       fn (info d!)
-                        hint-fn $ Fn (Map Tag respo-message.schema/MessageField)
+                        fn-type $ Fn (Map Tag respo-message.schema/MessageField)
                           Fn schema/Op $ -> Unit
                           -> Unit
                         d! $ schema/Op :session/remove-message $ match (calcit.core/get info :id)
@@ -283,7 +283,7 @@
                 {}
                   :style $ {} (:cursor :pointer) (:line-height |32px)
                   :on-click $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn schema/Op $ -> Unit
                       -> Unit
                     d! $ schema/Op :effect/connect
@@ -362,7 +362,7 @@
                         :value $ :username state
                         :style ui/input
                         :on-input $ fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
                           d! $ schema/Op :states cursor $ respo.schema/state-value
@@ -373,7 +373,7 @@
                         :value $ :password state
                         :style ui/input
                         :on-input $ fn (e d!)
-                          hint-fn $ Fn respo.schema/RespoEvent
+                          fn-type $ Fn respo.schema/RespoEvent
                             Fn schema/Op $ -> Unit
                             -> Unit
                           d! $ schema/Op :states cursor $ respo.schema/state-value
@@ -414,7 +414,7 @@
         'on-submit $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn on-submit (username password signup?)
             fn (e dispatch!)
-              hint-fn $ Fn respo.schema/RespoEvent
+              fn-type $ Fn respo.schema/RespoEvent
                 Fn schema/Op (-> Unit) (:features :io :state)
                 -> Unit
               dispatch! $ if signup? (schema/Op :user/sign-up username password) (schema/Op :user/log-in username password)
@@ -447,7 +447,7 @@
               div
                 {}
                   :on-click $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn cumulo-reel.schema/Op $ -> Unit
                       -> Unit
                     d! $ cumulo-reel.schema/Op :router/change :home
@@ -457,7 +457,7 @@
                 {}
                   :style $ {} $ :cursor |pointer
                   :on-click $ fn (e d!)
-                    hint-fn $ Fn respo.schema/RespoEvent
+                    fn-type $ Fn respo.schema/RespoEvent
                       Fn cumulo-reel.schema/Op $ -> Unit
                       -> Unit
                     d! $ cumulo-reel.schema/Op :router/change :profile
@@ -512,7 +512,7 @@
                 button
                   {} (:class-name css/button)
                     :on-click $ fn (e d!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                         :features :js-ffi
@@ -526,7 +526,7 @@
                   {} (:class-name css/button)
                     :style $ {} (:color :red) (:border-color :red)
                     :on-click $ fn (e dispatch!)
-                      hint-fn $ Fn respo.schema/RespoEvent
+                      fn-type $ Fn respo.schema/RespoEvent
                         Fn schema/Op $ -> Unit
                         -> Unit
                         :features :js-ffi
@@ -552,7 +552,7 @@
             filter-map-kv
               decode-map-as value $ Map Number Dynamic
               fn (key name)
-                hint-fn $ Fn Number Dynamic
+                fn-type $ Fn Number Dynamic
                   -> $ MapEntryDecision Number $ Option String
                   :open :decode
                 match (cumulo-reel.app.protocol/decode-optional-string name)
@@ -579,7 +579,7 @@
                     decode-member-names $ {} $ 7 12
                     , false
                   fn (message)
-                    hint-fn $ Fn String $ -> Bool
+                    fn-type $ Fn String $ -> Bool
                     .includes? message |Invalid-member-name-at-7
             %{} 'TestEntry (:name |rejects-string-key)
               :code $ quote $ let
@@ -589,7 +589,7 @@
                     decode-member-names $ {} $ |7 wire-nil
                     , false
                   fn (message)
-                    hint-fn $ Fn String $ -> Bool
+                    fn-type $ Fn String $ -> Bool
                     .includes? message "|expected number"
         'member-display-name $ %{} 'CodeEntry
           :doc "|Display missing member names as guests while preserving present strings and session keys."
@@ -786,7 +786,7 @@
                       EdnValue :list $ []
                     EdnValue :list $ [] (EdnValue :tag |patch) (EdnValue :number 42)
                   fn (data)
-                    hint-fn $ Fn EdnValue $ -> Unit
+                    fn-type $ Fn EdnValue $ -> Unit
                     match (apply-server-patch None data)
                       (:err detail)
                         assert= true $ not $ empty? detail
@@ -819,7 +819,7 @@
                         edn-diff/TwigChange :update (edn-diff/TwigKey :string |m1)
                           edn-diff/TwigChange :assoc (edn-diff/TwigKey :tag |text) (edn-diff/TwigVal :number 42)
                   fn (bad-op)
-                    hint-fn $ Fn edn-diff/TwigChange $ -> Unit
+                    fn-type $ Fn edn-diff/TwigChange $ -> Unit
                     let
                         wire $ .unwrap $ edn:parse
                           edn-diff/format-patch-frame $ append valid-ops bad-op
@@ -1050,7 +1050,7 @@
                     Result :ok $ {}
                     Result (Map String schema/Message) String
                   fn (acc key)
-                    hint-fn $ Fn
+                    fn-type $ Fn
                       Result (Map String schema/Message) String
                       , String $ ->
                         Result (Map String schema/Message) String
@@ -1221,7 +1221,7 @@
                       (:ok title)
                         match
                           decode-field source :data $ fn (v)
-                            hint-fn $ Fn Dynamic
+                            fn-type $ Fn Dynamic
                               -> $ Result EdnValue String
                               :open :decode
                             edn:parse $ format-cirru-edn v
@@ -1318,7 +1318,7 @@
                     Result :ok $ {}
                     Result (Map String schema/Message) String
                   fn (acc entry)
-                    hint-fn $ Fn
+                    fn-type $ Fn
                       Result (Map String schema/Message) String
                       , edn-diff/TwigEntry $ ->
                         Result (Map String schema/Message) String
@@ -1624,7 +1624,7 @@
                 map-entries $ :messages session
                 assert-type ([]) (List edn-diff/TwigEntry)
                 fn (acc entry)
-                  hint-fn $ Fn (List edn-diff/TwigEntry) (MapEntry String schema/Message)
+                  fn-type $ Fn (List edn-diff/TwigEntry) (MapEntry String schema/Message)
                     -> $ List edn-diff/TwigEntry
                   let
                       msg $ :value entry
@@ -2243,7 +2243,7 @@
             let
                 proc $ js-cast js/process 'NodeProcessHost
               proc .on |SIGINT $ fn (signal-name signal-number)
-                hint-fn $ Fn String Number $ -> Unit
+                fn-type $ Fn String Number $ -> Unit
                 callback
                 , &unit
               , &unit
@@ -2326,7 +2326,7 @@
                   calcit.js/new WebSocketServer $ server-options port $ get-env |WSS_BIND_ADDRESS
                   , 'ws-edn.server/NodeWebSocketServerHost
               server .on |connection $ fn (raw-socket _request)
-                hint-fn $ Fn JsObject JsObject (-> Unit) (:features :io :js-ffi :state)
+                fn-type $ Fn JsObject JsObject (-> Unit) (:features :io :js-ffi :state)
                 let
                     socket $ js-cast raw-socket 'ws-edn.server/NodeWebSocketHost
                     sid $ inc @*next-sid
@@ -2336,24 +2336,24 @@
                     , sid socket
                   on-event $ SocketEvent :connect sid
                   .on-message socket |message $ fn (raw-data binary?)
-                    hint-fn $ Fn ws-edn.server/NodeDataHost Bool $ -> Unit
+                    fn-type $ Fn ws-edn.server/NodeDataHost Bool $ -> Unit
                     if binary?
                       on-event $ SocketEvent :blob sid
                       on-event $ SocketEvent :message sid $ node-data-string raw-data
                     , &unit
                   socket .on |close $ fn (_code _reason)
-                    hint-fn $ Fn JsObject JsObject (-> Unit) (:features :io :js-ffi :state)
+                    fn-type $ Fn JsObject JsObject (-> Unit) (:features :io :js-ffi :state)
                     close-session! sid on-event
                     , &unit
                   socket .on |error $ fn (error)
-                    hint-fn $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
+                    fn-type $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
                     eprintln |WebSocket-client-error: error
                     close-session! sid on-event
                     , &unit
                   , &unit
                 , &unit
               server .on |error $ fn (error)
-                hint-fn $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
+                fn-type $ Fn JsObject (-> Unit) (:features :io :js-ffi :state)
                 eprintln |WebSocket-server-error: error
                 quit! 1
                 , &unit
@@ -2398,7 +2398,7 @@
                       filter-map-kv
                         decode-map-as value $ Map Tag Dynamic
                         fn (k v)
-                          hint-fn $ Fn Tag Dynamic
+                          fn-type $ Fn Tag Dynamic
                             -> $ MapEntryDecision Tag EdnValue
                             :open :decode
                           MapEntryDecision :keep k $ require-decoded $ edn:parse (format-cirru-edn v)
@@ -2444,7 +2444,7 @@
                   rejected $ try
                     do (cumulo-reel.app.storage/decode-database raw) false
                     fn (message)
-                      hint-fn $ Fn String $ -> Bool
+                      fn-type $ Fn String $ -> Bool
                       not $ empty? message
                 assert= true rejected
               :tags $ #{} :storage
@@ -2452,11 +2452,11 @@
               :code $ quote $ let
                   wire-nil $ protocol/encode-optional-string None
                   error-of $ fn (raw)
-                    hint-fn $ Fn Input (-> String) (:generics Input)
+                    fn-type $ Fn Input (-> String) (:generics Input)
                     try
                       let () (cumulo-reel.app.storage/decode-database raw) |unexpected-success
                       fn (message)
-                        hint-fn $ Fn String $ -> String
+                        fn-type $ Fn String $ -> String
                         , message
                   nil-error "|decode-map-as failed at $: expected map, got nil"
                 assert= "|Missing :users field in database" $ error-of $ {}
@@ -2480,7 +2480,7 @@
             filter-map-kv
               decode-map-as value $ Map Number Dynamic
               fn (key value)
-                hint-fn $ Fn Number Dynamic
+                fn-type $ Fn Number Dynamic
                   -> $ MapEntryDecision Number schema/Session
                   :open :decode
                 MapEntryDecision :keep key $ require-decoded $ protocol/decode-session value
@@ -2526,7 +2526,7 @@
             filter-map-kv
               decode-map-as value $ Map String Dynamic
               fn (key value)
-                hint-fn $ Fn String Dynamic
+                fn-type $ Fn String Dynamic
                   -> $ MapEntryDecision String schema/User
                   :open :decode
                 MapEntryDecision :keep key $ decode-user value
@@ -2602,7 +2602,7 @@
           :doc "|Project session member names into the legacy router wire map. Internal session absence uses Option; output nil/String values preserve the existing client wire protocol."
           :code $ quote $ defn twig-members (sessions users)
             filter-map-kv sessions $ fn (sid session)
-              hint-fn $ Fn Number schema/Session $ ->
+              fn-type $ Fn Number schema/Session $ ->
                 MapEntryDecision Number $ JsNullish String
               MapEntryDecision :keep sid $ cumulo-reel.app.protocol/encode-optional-string $ match (:user-id session)
                 (:none) None
@@ -2712,7 +2712,7 @@
                 maybe-user $ find
                   .to-list $ .distinct-values db.:users
                   fn (user)
-                    hint-fn $ Fn schema/User $ -> Bool
+                    fn-type $ Fn schema/User $ -> Bool
                     = username user.:name
                 session $ assert-type
                   match (get db.:sessions sid)
@@ -2757,7 +2757,7 @@
                 maybe-user $ find
                   .to-list $ .distinct-values db.:users
                   fn (user)
-                    hint-fn $ Fn schema/User $ -> Bool
+                    fn-type $ Fn schema/User $ -> Bool
                     = username user.:name
                 session $ assert-type
                   match (get db.:sessions sid)
@@ -2792,21 +2792,21 @@
               space-x 8
               span $ {} (:inner-text |Reset) (:class-name css-click)
                 :on-click $ fn (e d!)
-                  hint-fn $ Fn respo.schema/RespoEvent
+                  fn-type $ Fn respo.schema/RespoEvent
                     Fn cumulo-reel.schema/Op $ -> Unit
                     -> Unit
                   d! $ cumulo-reel.schema/Op :reel/reset
               space-x 8
               span $ {} (:inner-text |Merge) (:class-name css-click)
                 :on-click $ fn (e d!)
-                  hint-fn $ Fn respo.schema/RespoEvent
+                  fn-type $ Fn respo.schema/RespoEvent
                     Fn cumulo-reel.schema/Op $ -> Unit
                     -> Unit
                   d! $ cumulo-reel.schema/Op :reel/merge
               space-x 8
               span $ {} (:inner-text |Persist) (:class-name css-click)
                 :on-click $ fn (e d!)
-                  hint-fn $ Fn respo.schema/RespoEvent
+                  fn-type $ Fn respo.schema/RespoEvent
                     Fn cumulo-reel.schema/Op $ -> Unit
                     -> Unit
                   d! $ cumulo-reel.schema/Op :effect/persist
@@ -2934,7 +2934,7 @@
                     do (println "|Unknown op:" op) reel
                 let
                     to-edn-val $ fn (x)
-                      hint-fn $ Fn X (-> EdnValue) (:generics X)
+                      fn-type $ Fn X (-> EdnValue) (:generics X)
                       match
                         edn:parse $ format-cirru-edn x
                         (:ok v) v
@@ -2962,7 +2962,7 @@
                     ReelState :base 1 :db 2 :records ([]) :merged? false
                     ReelState Number
                   updater $ fn (db op sid op-id op-time)
-                    hint-fn $ Fn Number cumulo-reel.schema/Op String String Number $ -> Number
+                    fn-type $ Fn Number cumulo-reel.schema/Op String String Number $ -> Number
                     , db
                   op $ cumulo-reel.schema/Op :reel/reset
                   result $ reel-reducer reel updater op |s |o 0 false
@@ -2974,7 +2974,7 @@
                     ReelState :base 1 :db 1 :records ([]) :merged? false
                     ReelState Number
                   updater $ fn (db op sid op-id op-time)
-                    hint-fn $ Fn Number cumulo-reel.schema/Op String String Number $ -> Number
+                    fn-type $ Fn Number cumulo-reel.schema/Op String String Number $ -> Number
                     inc db
                   op $ cumulo-reel.schema/Op :session/connect
                   result $ reel-reducer reel updater op |s |o 0 true
@@ -3007,7 +3007,7 @@
             :code $ quote $ let
                 reel0 $ assert-type (init-typed-reel 10) (TypedReelState Number Number String String)
                 updater $ fn (db op sid op-id op-time)
-                  hint-fn $ Fn Number Number String String Number $ -> Number
+                  fn-type $ Fn Number Number String String Number $ -> Number
                   &+ db op
                 reel1 $ reel-reducer-pure reel0 updater (ReelOp :domain 5) |s1 |o1 100 true
                 reel2 $ reel-reducer-pure reel1 updater (ReelOp :domain 7) |s1 |o2 200 false
@@ -3048,7 +3048,7 @@
                   ReelState :base 1 :db 99 :records ([] rec) :merged? true
                   ReelState Number
                 replay $ fn (db op sid op-id op-time)
-                  hint-fn $ Fn Number EdnValue EdnValue EdnValue EdnValue (-> Number) (:features :io)
+                  fn-type $ Fn Number EdnValue EdnValue EdnValue EdnValue (-> Number) (:features :io)
                   match op
                     (:number n) (+ db n)
                     _ $ raise |Expected-number
@@ -3072,7 +3072,7 @@
             :code $ quote $ let
                 reel0 $ assert-type (init-typed-reel 1) (TypedReelState Number Number String String)
                 updater $ fn (db op sid op-id op-time)
-                  hint-fn $ Fn Number Number String String Number $ -> Number
+                  fn-type $ Fn Number Number String String Number $ -> Number
                   &+ db op
                 reel1 $ reel-reducer-pure reel0 updater (ReelOp :domain 4) |s1 |o1 10 true
                 refreshed $ refresh-typed-reel reel1 100 updater
@@ -3237,7 +3237,7 @@
                   progress $ PartitionProgress :epoch 7 :acked 1 :in-flight None
                   plans $ map (range 5)
                     fn (_idx)
-                      hint-fn $ Fn Number $ -> PartitionSendPlan
+                      fn-type $ Fn Number $ -> PartitionSendPlan
                       plan-partition-send next-state $ Some progress
                 match (:advance step)
                   (:delta delta _stats)
@@ -3280,7 +3280,7 @@
                   applied $ .foldl deltas
                     PartitionApplyCursor :ready (:revision slot) (:view slot)
                     fn (acc delta)
-                      hint-fn $ Fn PartitionApplyCursor PartitionDelta $ -> PartitionApplyCursor
+                      fn-type $ Fn PartitionApplyCursor PartitionDelta $ -> PartitionApplyCursor
                       match acc
                         (:failed _) acc
                         (:ready revision view)
@@ -3338,7 +3338,7 @@
                 assert= true $ match
                   apply-partition-deltas slot 7 (:history s3)
                     fn (_value)
-                      hint-fn $ Fn edn-diff/TwigVal $ -> (Result edn-diff/TwigVal String)
+                      fn-type $ Fn edn-diff/TwigVal $ -> (Result edn-diff/TwigVal String)
                       Result :err |rejected-by-decoder
                   (:err detail) (includes? detail |rejected-by-decoder)
                   _ false
@@ -3356,7 +3356,7 @@
                   slot $ PartitionSlot :epoch 7 :revision 1 :view v1
                   *decodes $ ref 0
                   decode $ fn (value)
-                    hint-fn $ Fn edn-diff/TwigVal $ -> (Result edn-diff/TwigVal String)
+                    fn-type $ Fn edn-diff/TwigVal $ -> (Result edn-diff/TwigVal String)
                     reset! *decodes $ inc @*decodes
                     decode-test-view value
                   bad-chain $ []
@@ -3393,7 +3393,7 @@
                   assert-type ([])
                     List $ PartitionAction K V
                   fn (acc entry)
-                    hint-fn $ Fn
+                    fn-type $ Fn
                       List $ PartitionAction K V
                       MapEntry K PartitionProgress
                       -> $ List $ PartitionAction K V
@@ -3405,7 +3405,7 @@
                     assert-type ([])
                       List $ PartitionAction K V
                     fn (acc key)
-                      hint-fn $ Fn
+                      fn-type $ Fn
                         List $ PartitionAction K V
                         , K $ ->
                           List $ PartitionAction K V
@@ -3465,7 +3465,7 @@
           :code $ quote $ defn delta-chain (history from to)
             match
               find-index history $ fn (delta)
-                hint-fn $ Fn PartitionDelta $ -> Bool
+                fn-type $ Fn PartitionDelta $ -> Bool
                 = from $ :base delta
               (:none) None
               (:some index)
@@ -3496,7 +3496,7 @@
                 (:some chain)
                   let
                       replayed $ .foldl chain v1 $ fn (acc delta)
-                        hint-fn $ Fn edn-diff/TwigVal PartitionDelta $ -> edn-diff/TwigVal
+                        fn-type $ Fn edn-diff/TwigVal PartitionDelta $ -> edn-diff/TwigVal
                         match
                           edn-diff/try-patch-twig-val acc $ :changes delta
                           (:ok next) next
@@ -3559,7 +3559,7 @@
                     test-view $ [] |d
                     , test-budget 2 64
                   at $ fn (acked)
-                    hint-fn $ Fn Number $ -> PartitionSendPlan
+                    fn-type $ Fn Number $ -> PartitionSendPlan
                     plan-partition-send s4 $ Some $ PartitionProgress :epoch 7 :acked acked :in-flight None
                 assert= 4 $ :revision s4
                 assert= 2 $ count $ :history s4
@@ -3607,13 +3607,13 @@
                   .foldl
                     range 1 $ &enum:count value
                     , value $ fn (acc idx)
-                      hint-fn $ Fn Dynamic Number (-> Dynamic) (:open :decode)
+                      fn-type $ Fn Dynamic Number (-> Dynamic) (:open :decode)
                       &enum:assoc acc idx $ struct-tree-input $ &enum:nth value idx
                   match
                     try-decode-map-as value $ Map Dynamic Dynamic
                     (:ok map-value)
                       filter-map-kv map-value $ fn (key item)
-                        hint-fn $ Fn Dynamic Dynamic
+                        fn-type $ Fn Dynamic Dynamic
                           -> $ MapEntryDecision Dynamic Dynamic
                           :open :decode
                         MapEntryDecision :keep key $ struct-tree-input item
@@ -3643,7 +3643,7 @@
             edn-diff/TwigVal :map $ .foldl labels
               assert-type ([]) (List edn-diff/TwigEntry)
               fn (acc label)
-                hint-fn $ Fn (List edn-diff/TwigEntry) String $ -> (List edn-diff/TwigEntry)
+                fn-type $ Fn (List edn-diff/TwigEntry) String $ -> (List edn-diff/TwigEntry)
                 conj acc $ edn-diff/twig-entry-str label $ edn-diff/TwigVal :string (str |item- label)
           :examples $ []
           :schema $ quote $ Fn (List String) (-> edn-diff/TwigVal)
@@ -3955,7 +3955,7 @@
           :doc "|Combines heterogeneous Respo style maps at the rendering boundary."
           :code $ quote $ defmacro merge-styles (x0 & xs)
             foldl xs x0 $ fn (acc item)
-              hint-fn $ Fn Syntax Syntax $ -> Syntax
+              fn-type $ Fn Syntax Syntax $ -> Syntax
               quasiquote $ &merge ~acc ~item
           :examples $ []
           :schema $ quote $ Macro Syntax (& Syntax)

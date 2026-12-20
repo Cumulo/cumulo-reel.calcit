@@ -195,12 +195,22 @@ test('bare reconnect dispatch creates a local WebSocket client', () => {
   const source = `
     import assert from 'node:assert/strict';
     import * as c from './js-out/calcit.core.mjs';
-    globalThis.location = new URL('http://127.0.0.1/');
-    globalThis.window = { location, addEventListener() {}, removeEventListener() {} };
+    const url = new URL('http://127.0.0.1/');
+    globalThis.location = {
+      href: url.href, origin: url.origin, protocol: url.protocol, host: url.host,
+      hostname: url.hostname, port: url.port, pathname: url.pathname, search: url.search, hash: url.hash,
+      assign() {}, replace() {}, reload() {},
+    };
     globalThis.document = {
       visibilityState: 'visible', querySelector: () => ({}),
       createElement: () => ({ getContext: () => ({}) }),
       addEventListener() {}, removeEventListener() {},
+    };
+    globalThis.window = {
+      innerWidth: 1024, innerHeight: 768, devicePixelRatio: 1,
+      document: globalThis.document, location: globalThis.location,
+      onbeforeunload() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      addEventListener() {}, removeEventListener() {}, postMessage() {}, open: () => null,
     };
     let opened = 0;
     globalThis.WebSocket = class {

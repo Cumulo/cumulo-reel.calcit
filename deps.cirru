@@ -1,6 +1,6 @@
 
 {} (:calcit-version |0.75.0)
-  :version |0.4.7
+  :version |0.4.8
   :dependencies $ {} (|Cumulo/cumulo-util.calcit |0.0.75)
     |Respo/respo-message.calcit |0.4.29
     |Respo/respo-ui.calcit |0.16.24
